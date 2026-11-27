@@ -1,0 +1,96 @@
+import json
+from collections import Counter
+
+import numpy as np
+import pytest
+
+from tachunk import finqa, run, settings
+from tachunk.chunkers import chunk_page
+from tachunk.tokens import WordTokenizer
+
+
+def example(qid, page, gold, pre=("first sentence .", "second sentence ."), post=("after .",)):
+    return {
+        "id": qid,
+        "filename": page,
+        "pre_text": list(pre),
+        "table": [["", "2015"], ["sales", "$ 5"], ["costs", "$ 3"]],
+        "post_text": list(post),
+        "qa": {"question": f"question {qid}?", "gold_inds": {g: "..." for g in gold}},
+    }
+
+
+def test_build_deduplicates_pages_and_keeps_finqa_evidence():
+    data = {
+        "train": [example("A/p1-1", "A/p1", ["table_1"]), example("A/p1-2", "A/p1", ["text_0", "table_2"])],
+        "test": [example("B/p2-1", "B/p2", ["text_2"])],
+    }
+    pages, questions, summary = finqa.build(data)
+    assert [p.page_id for p in pages] == ["A/p1", "B/p2"]
+    assert [q.evidence for q in questions] == [finqa.TABLE, finqa.MIXED, finqa.TEXT]
+    assert questions[1].gold == ("table_2", "text_0")
+    assert summary["questions_by_split"] == {"train": 2, "test": 1}
+    assert summary["pages_by_split"] == {"train": 1, "test": 1}
+
+
+def test_build_refuses_a_page_that_changes():
+    changed = example("A/p1-2", "A/p1", ["table_1"], pre=("other text .",))
+    with pytest.raises(ValueError):
+        finqa.build({"test": [example("A/p1-1", "A/p1", ["table_1"]), changed]})
+
+
+def test_gold_units_on_a_lone_full_stop_are_dropped():
+    item = example("A/p1-1", "A/p1", ["text_1", "table_1"], pre=("first .", "."))
+    only_dot = example("A/p1-2", "A/p1", ["text_1"], pre=("first .", "."))
+    _, questions, summary = finqa.build({"test": [item, only_dot]})
+    assert [q.gold for q in questions] == [("table_1",)]
+    assert summary["gold_units_dropped"] == 2 and summary["questions_dropped"] == 1
+
+
+def test_smoke_subset_and_fingerprint():
+    items = [example(f"P{i}-1", f"P{i}", ["table_1"]) for i in range(40)]
+    pages, questions, _ = finqa.build({"test": items})
+    small_pages, small_questions = finqa.smoke_subset(pages, questions)
+    assert len(small_questions) == settings.SMOKE_QUESTIONS
+    assert {q.page_id for q in small_questions} <= {p.page_id for p in small_pages}
+    assert len(small_pages) == settings.SMOKE_QUESTIONS + settings.SMOKE_DISTRACTOR_PAGES
+    assert finqa.fingerprint(pages, questions) == finqa.fingerprint(pages, questions)
+    assert finqa.fingerprint(pages, questions) != finqa.fingerprint(small_pages, small_questions)
+
+
+def test_top_chunks_orders_best_first_and_keeps_ties_in_chunk_order():
+    queries = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
+    chunks = np.array([[0.5, 0.5], [1.0, 0.0], [0.5, 0.5], [0.0, 1.0]], dtype=np.float32)
+    assert run.top_chunks(queries, chunks, 3).tolist() == [[1, 0, 2], [3, 0, 2]]
+
+
+def test_score_and_checks_on_a_small_collection():
+    tok = WordTokenizer()
+    pages, questions, _ = finqa.build(
+        {"test": [example("A-1", "A", ["table_1"]), example("B-1", "B", ["text_0", "table_2"])]}
+    )
+    chunks, stats = run.chunk_collection(pages, "structure", 32, tok)
+    assert stats["tables"] == 2
+    coverage = run.check_chunks(pages, chunks, 32)
+    assert coverage["units_never_whole"] == 0
+    with pytest.raises(AssertionError):
+        run.check_chunks(pages, chunks, 3)
+    # A ranking that puts every chunk of the right page first.
+    order = np.array([[i for i, c in enumerate(chunks) if c.page_id == q.page_id][:10] for q in questions])
+    values = run.score(questions, chunks, order)
+    assert values["recall@10"] == [1.0, 1.0]
+    assert values["intact@10"] == [1.0, 0.0]  # the text and the table row of B are in different chunks
+
+
+def test_write_result_keeps_valid_json(tmp_path):
+    result = {"config": "x", "means": {"test": {"recall@5": 0.5}}, "per_question": {"recall@5": [0.0, 1.0]}}
+    path = tmp_path / "r.json"
+    run.write_result(path, result)
+    assert json.loads(path.read_text(encoding="utf-8")) == result
+
+
+def test_every_configured_chunker_runs():
+    pages, _, _ = finqa.build({"test": [example("A-1", "A", ["table_1"])]})
+    for name in settings.CHUNKERS:
+        for budget in settings.BUDGETS:
+            assert chunk_page(name, pages[0], WordTokenizer(), budget, Counter())
