@@ -60,7 +60,7 @@ def build(examples: dict[str, list[dict]]) -> tuple[list[Page], list[Question], 
             for uid in item["qa"]["gold_inds"]:
                 if uid in units:
                     gold.append(uid)
-                else:  # a gold "sentence" that is a lone "." (see document.is_content)
+                else:  # a lone "." (see document.is_content), or FinQA's one invalid id "text_-1"
                     counts["gold_units_dropped"] += 1
             if not gold:
                 counts["questions_dropped"] += 1
