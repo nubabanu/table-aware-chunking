@@ -105,7 +105,7 @@ def cached_encode(model, texts: list[str], path: Path) -> tuple[np.ndarray, dict
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     np.save(path, vectors)
-    meta_path.write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
+    meta_path.write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
     return vectors, meta | {"from_cache": False}
 
 
@@ -150,7 +150,7 @@ def write_result(path: Path, result: dict) -> None:
     opening = json.dumps(rest, indent=1)[: -len("\n}")] + ",\n" if rest else "{\n"
     lists = ",\n".join(f'  "{m}": {json.dumps(values)}' for m, values in result["per_question"].items())
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(opening + ' "per_question": {\n' + lists + "\n }\n}\n", encoding="utf-8")
+    path.write_text(opening + ' "per_question": {\n' + lists + "\n }\n}\n", encoding="utf-8", newline="\n")
 
 
 def write_questions(out: Path, questions) -> None:
@@ -159,7 +159,7 @@ def write_questions(out: Path, questions) -> None:
         for q in questions
     ]
     out.mkdir(parents=True, exist_ok=True)
-    (out / "questions.json").write_text(json.dumps(rows, indent=0) + "\n", encoding="utf-8")
+    (out / "questions.json").write_text(json.dumps(rows, indent=0) + "\n", encoding="utf-8", newline="\n")
 
 
 def write_manifest(out: Path, embedder_key: str, data_summary: dict, fingerprint: dict, runs: dict, smoke: bool):
@@ -202,7 +202,7 @@ def write_manifest(out: Path, embedder_key: str, data_summary: dict, fingerprint
         "passage_prefix": model.passage_prefix,
         "runs": manifest.get("embedders", {}).get(embedder_key, {}).get("runs", {}) | runs,
     }
-    path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def run(

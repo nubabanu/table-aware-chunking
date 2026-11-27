@@ -88,5 +88,5 @@ def run(out: Path = Path(settings.RESULTS_DIR), embedder: str = settings.DEFAULT
     path = out / "comparisons.json"
     existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     existing[embedder] = rows
-    path.write_text(json.dumps(existing, indent=1) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(existing, indent=1) + "\n", encoding="utf-8", newline="\n")
     return rows
