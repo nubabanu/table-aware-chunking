@@ -1,0 +1,290 @@
+"""Three ways to cut a page into chunks of at most `budget` tokens.
+
+- fixed_size: windows of `budget` tokens over the rendered page, each window
+  starting `overlap` tokens before the previous one ended. Blind to structure.
+- recursive: split at blank lines, then at line breaks, then after ". ",
+  then at spaces, and merge neighbouring pieces back up to the budget with
+  some overlap. This follows the algorithm of LangChain's
+  RecursiveCharacterTextSplitter, with tokens as the length.
+- structure_aware: the text before and after the table is split exactly as
+  `recursive` splits it, but the table becomes chunks of its own: the whole
+  table if it fits, otherwise groups of whole rows, each with the header row
+  repeated. With `context=True` the sentence right before the table is put
+  in front of every table chunk as well.
+
+Every chunk records which evidence units it holds entirely (`full`) and
+which it holds at least in part (`part`), from exact character spans.
+"""
+
+from collections import Counter
+from dataclasses import dataclass
+
+from tachunk import settings
+from tachunk.document import Page, Unit, compose, render, separator_line
+from tachunk.tokens import Tokenizer
+
+
+@dataclass(frozen=True)
+class Chunk:
+    page_id: str
+    text: str
+    tokens: int
+    full: frozenset[str]  # units whose whole text is in the chunk
+    part: frozenset[str]  # units with at least one character in the chunk (includes `full`)
+
+
+def strip_span(text: str, start: int, end: int) -> tuple[int, int]:
+    while start < end and text[start].isspace():
+        start += 1
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    return start, end
+
+
+def span_chunk(page_id: str, doc: str, spans: dict[str, tuple[int, int]], start: int, end: int, tok: Tokenizer):
+    """The chunk doc[start:end], without surrounding whitespace, or None if nothing is left."""
+    start, end = strip_span(doc, start, end)
+    if start >= end:
+        return None
+    text = doc[start:end]
+    full = frozenset(u for u, (s, e) in spans.items() if start <= s and e <= end)
+    part = frozenset(u for u, (s, e) in spans.items() if s < end and start < e)
+    return Chunk(page_id, text, tok.count(text), full, part)
+
+
+def length(doc: str, start: int, end: int, tok: Tokenizer) -> int:
+    start, end = strip_span(doc, start, end)
+    return tok.count(doc[start:end]) if start < end else 0
+
+
+# ---------------------------------------------------------------------------
+# Fixed-size token windows.
+
+
+def token_windows(doc: str, start: int, end: int, tok: Tokenizer, budget: int, overlap: int) -> list[tuple[int, int]]:
+    """Spans of at most `budget` tokens over doc[start:end]; each starts `overlap` tokens before the last ended."""
+    if not 0 <= overlap < budget:
+        raise ValueError("the overlap must be at least 0 and smaller than the budget")
+    offsets = [(start + a, start + b) for a, b in tok.offsets(doc[start:end]) if b > a]
+    windows = []
+    first = 0
+    while first < len(offsets):
+        last = min(first + budget, len(offsets))
+        # Cutting a text between two tokens can make it tokenize into one more token; shrink until it fits.
+        while last - first > 1 and length(doc, offsets[first][0], offsets[last - 1][1], tok) > budget:
+            last -= 1
+        windows.append((offsets[first][0], offsets[last - 1][1]))
+        if last == len(offsets):
+            break
+        first = max(last - overlap, first + 1)
+    return windows
+
+
+def fixed_size(page: Page, tok: Tokenizer, budget: int, overlap: int) -> list[Chunk]:
+    doc, spans = render(page)
+    chunks = (
+        span_chunk(page.page_id, doc, spans, s, e, tok)
+        for s, e in token_windows(doc, 0, len(doc), tok, budget, overlap)
+    )
+    return [c for c in chunks if c is not None]
+
+
+# ---------------------------------------------------------------------------
+# Recursive splitting.
+
+
+def split_at(doc: str, start: int, end: int, separator: str) -> list[tuple[int, int]]:
+    """Pieces that tile doc[start:end] exactly; each separator stays at the end of the piece before it."""
+    pieces = []
+    position = start
+    while position < end:
+        found = doc.find(separator, position, end)
+        if found == -1:
+            pieces.append((position, end))
+            break
+        pieces.append((position, found + len(separator)))
+        position = found + len(separator)
+    return pieces
+
+
+def merge(doc: str, pieces: list[tuple[int, int]], tok: Tokenizer, budget: int, overlap: int) -> list[tuple[int, int]]:
+    """Merge neighbouring pieces up to the budget. After each chunk, the last pieces that fit in `overlap` tokens
+    are carried over into the next one, as in LangChain's _merge_splits."""
+    chunks = []
+    current: list[tuple[int, int]] = []
+    for piece in pieces:
+        if current and length(doc, current[0][0], piece[1], tok) > budget:
+            chunks.append((current[0][0], current[-1][1]))
+            while current and (
+                length(doc, current[0][0], current[-1][1], tok) > overlap
+                or length(doc, current[0][0], piece[1], tok) > budget
+            ):
+                current.pop(0)
+        current.append(piece)
+    if current:
+        chunks.append((current[0][0], current[-1][1]))
+    return chunks
+
+
+def split_recursive(
+    doc: str,
+    start: int,
+    end: int,
+    tok: Tokenizer,
+    budget: int,
+    overlap: int,
+    separators: tuple[str, ...] = settings.SEPARATORS,
+) -> list[tuple[int, int]]:
+    """Spans of at most `budget` tokens that cover doc[start:end]."""
+    start, end = strip_span(doc, start, end)
+    if start >= end:
+        return []
+    if length(doc, start, end, tok) <= budget:
+        return [(start, end)]
+    for number, separator in enumerate(separators):
+        if doc.find(separator, start, end) != -1:
+            rest = separators[number + 1 :]
+            break
+    else:  # no separator left inside: cut by tokens
+        return token_windows(doc, start, end, tok, budget, 0)
+    result: list[tuple[int, int]] = []
+    fitting: list[tuple[int, int]] = []
+    for piece in split_at(doc, start, end, separator):
+        if length(doc, *piece, tok) <= budget:
+            fitting.append(piece)
+            continue
+        if fitting:
+            result += merge(doc, fitting, tok, budget, overlap)
+            fitting = []
+        result += split_recursive(doc, *piece, tok, budget, overlap, rest)
+    if fitting:
+        result += merge(doc, fitting, tok, budget, overlap)
+    return result
+
+
+def recursive(page: Page, tok: Tokenizer, budget: int, overlap: int) -> list[Chunk]:
+    doc, spans = render(page)
+    chunks = (
+        span_chunk(page.page_id, doc, spans, s, e, tok)
+        for s, e in split_recursive(doc, 0, len(doc), tok, budget, overlap)
+    )
+    return [c for c in chunks if c is not None]
+
+
+# ---------------------------------------------------------------------------
+# Structure-aware: text as in `recursive`, tables whole or in groups of whole rows with the header.
+
+
+def text_chunks(page_id: str, units: tuple[Unit, ...], tok: Tokenizer, budget: int, overlap: int) -> list[Chunk]:
+    doc, spans = compose([[(u, u.text) for u in units]])
+    chunks = (
+        span_chunk(page_id, doc, spans, s, e, tok) for s, e in split_recursive(doc, 0, len(doc), tok, budget, overlap)
+    )
+    return [c for c in chunks if c is not None]
+
+
+def context_line(page: Page, tok: Tokenizer, limit: int) -> tuple[Unit, str, bool] | None:
+    """The sentence right before the table, cut to at most `limit` tokens: (unit, text, whole?)."""
+    if not page.pre or not page.table or limit <= 0:
+        return None
+    unit = page.pre[-1]
+    if tok.count(unit.text) <= limit:
+        return unit, unit.text, True
+    offsets = [o for o in tok.offsets(unit.text) if o[1] > o[0]]
+    last = limit
+    while last > 1 and tok.count(unit.text[: offsets[last - 1][1]].rstrip()) > limit:
+        last -= 1
+    return unit, unit.text[: offsets[last - 1][1]].rstrip(), False
+
+
+def table_piece(
+    page: Page,
+    rows: list[Unit],
+    tok: Tokenizer,
+    context: tuple[Unit, str, bool] | None,
+    header: bool = True,
+) -> Chunk:
+    lines: list[tuple[Unit | None, str]] = []
+    if context is not None:
+        unit, text, whole = context
+        lines.append((unit if whole else None, text))
+    if header:
+        lines += [(page.header, page.header.text), (None, separator_line(page))]
+    lines += [(u, u.text) for u in rows]
+    text, spans = compose([lines])
+    full = frozenset(spans)
+    part = full | ({context[0].uid} if context is not None and not context[2] else frozenset())
+    return Chunk(page.page_id, text, tok.count(text), full, frozenset(part))
+
+
+def table_chunks(
+    page: Page, tok: Tokenizer, budget: int, context: bool = False, stats: Counter | None = None
+) -> list[Chunk]:
+    """The table as one chunk if it fits; else groups of whole rows, filled in order, each with the header."""
+    if not page.table:
+        return []
+    stats = Counter() if stats is None else stats
+    ctx = context_line(page, tok, budget // settings.CONTEXT_SHARE) if context else None
+    groups: list[list[Unit]] = []
+    current: list[Unit] = []
+    for row in page.rows:
+        if current and table_piece(page, current + [row], tok, ctx).tokens > budget:
+            groups.append(current)
+            current = []
+        current.append(row)
+    groups.append(current)  # also the header-only table, with no rows
+    stats["tables"] += 1
+    stats["tables_split"] += len(groups) > 1
+    chunks = []
+    for rows in groups:
+        # Only a group of one row (or a header-only table) can be over the budget here.
+        for attempt in ({"context": ctx, "header": True}, {"context": None, "header": True}):
+            piece = table_piece(page, rows, tok, attempt["context"], attempt["header"])
+            if piece.tokens <= budget:
+                if ctx is not None and attempt["context"] is None:
+                    stats["context_dropped"] += 1
+                chunks.append(piece)
+                break
+        else:
+            # A single row that does not fit with its header: the header is left out, and if the row alone
+            # is still too long it is cut by tokens. Counted, so that it shows in the results.
+            stats["header_dropped"] += bool(rows)
+            for unit in rows or [page.header]:
+                if tok.count(unit.text) <= budget:
+                    chunks.append(
+                        Chunk(
+                            page.page_id, unit.text, tok.count(unit.text), frozenset({unit.uid}), frozenset({unit.uid})
+                        )
+                    )
+                    continue
+                stats["rows_cut"] += 1
+                doc, spans = compose([[(unit, unit.text)]])
+                for s, e in token_windows(doc, 0, len(doc), tok, budget, 0):
+                    chunk = span_chunk(page.page_id, doc, spans, s, e, tok)
+                    if chunk is not None:
+                        chunks.append(chunk)
+    return chunks
+
+
+def structure_aware(
+    page: Page, tok: Tokenizer, budget: int, overlap: int, context: bool = False, stats: Counter | None = None
+) -> list[Chunk]:
+    return (
+        text_chunks(page.page_id, page.pre, tok, budget, overlap)
+        + table_chunks(page, tok, budget, context, stats)
+        + text_chunks(page.page_id, page.post, tok, budget, overlap)
+    )
+
+
+def chunk_page(name: str, page: Page, tok: Tokenizer, budget: int, stats: Counter | None = None) -> list[Chunk]:
+    """The chunker called `name` in settings.CHUNKERS, at `budget`, with the overlap the settings give."""
+    overlap = settings.overlap(budget)
+    if name == "fixed":
+        return fixed_size(page, tok, budget, overlap)
+    if name == "recursive":
+        return recursive(page, tok, budget, overlap)
+    if name == "structure":
+        return structure_aware(page, tok, budget, overlap, context=False, stats=stats)
+    if name == "structure+context":
+        return structure_aware(page, tok, budget, overlap, context=True, stats=stats)
+    raise ValueError(f"unknown chunker {name}")
