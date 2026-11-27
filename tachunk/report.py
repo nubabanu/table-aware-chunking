@@ -88,7 +88,7 @@ def evidence_table(results: dict[str, dict], budget: int, group: str) -> str:
 def comparison_table(rows: list[dict]) -> str:
     body = [
         [
-            c["comparison"],
+            c["comparison"] + ("" if c.get("planned", True) else " (added after the run)"),
             str(c["budget"]),
             c["metric"],
             str(c["questions"]),

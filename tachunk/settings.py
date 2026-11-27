@@ -76,6 +76,10 @@ COMPARISONS = (
     ("structure", "recursive"),
     ("structure+context", "structure"),
 )
+# Added after the first results were seen, and marked so in every table: the context
+# sentence helped, so the full structure-aware chunker is also compared with the
+# recursive splitter directly.
+EXTRA_COMPARISONS = (("structure+context", "recursive"),)
 COMPARISON_METRICS = ("recall@5", "intact@5", "ndcg@10")
 PRIMARY_METRIC = "recall@5"
 

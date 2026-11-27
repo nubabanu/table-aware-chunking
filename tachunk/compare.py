@@ -1,4 +1,7 @@
-"""The paired comparisons decided before the run (settings.COMPARISONS), written to comparisons.json.
+"""The paired comparisons, written to comparisons.json.
+
+settings.COMPARISONS were decided before the run; settings.EXTRA_COMPARISONS
+were added after the first results and are marked "planned": false.
 
 Every comparison uses the same questions on both sides and clusters them by
 their page (see tachunk/stats.py). "Resolved" means that the clustered 95 %
@@ -54,7 +57,8 @@ def run(out: Path = Path(settings.RESULTS_DIR), embedder: str = settings.DEFAULT
     pages = [q["page"] for q in questions]
     rows = []
     for budget in settings.BUDGETS:
-        for a, b in settings.COMPARISONS:
+        pairs = [(a, b, True) for a, b in settings.COMPARISONS] + [(a, b, False) for a, b in settings.EXTRA_COMPARISONS]
+        for a, b, planned in pairs:
             name_a, name_b = settings.config_name(a, budget), settings.config_name(b, budget)
             if name_a not in results or name_b not in results:
                 continue
@@ -73,6 +77,7 @@ def run(out: Path = Path(settings.RESULTS_DIR), embedder: str = settings.DEFAULT
                             {
                                 "embedder": embedder,
                                 "comparison": f"{a} - {b}",
+                                "planned": planned,
                                 "budget": budget,
                                 "questions_set": group,
                                 "evidence": evidence,

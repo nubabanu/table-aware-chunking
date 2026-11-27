@@ -184,6 +184,7 @@ def write_manifest(out: Path, embedder_key: str, data_summary: dict, fingerprint
                 "separators": list(settings.SEPARATORS),
                 "chunkers": list(settings.CHUNKERS),
                 "comparisons": [list(c) for c in settings.COMPARISONS],
+                "comparisons_added_after_the_run": [list(c) for c in settings.EXTRA_COMPARISONS],
                 "comparison_metrics": list(settings.COMPARISON_METRICS),
                 "primary_split": settings.PRIMARY_SPLIT,
                 "ks": list(settings.KS),
