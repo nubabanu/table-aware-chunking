@@ -125,6 +125,8 @@ def timed(r: dict) -> bool:
 
 
 def cost_table(results: dict[str, dict]) -> str:
+    """Chunk counts, tokens encoded and encoding time. The chunking time is in the result files but not shown:
+    it is short, and one run of it was stretched by the machine going to sleep."""
     rows = []
     for budget in settings.BUDGETS:
         for r in ordered(results, budget):
@@ -134,23 +136,23 @@ def cost_table(results: dict[str, dict]) -> str:
                 [
                     r["config"],
                     str(c["count"]),
-                    f"{c['tokens_total'] / 1e6:.2f}",
+                    f"{c['tokens_mean']:.0f}",
                     f"{c['tokens_median']:.0f} / {c['tokens_max']}",
-                    f"{t['chunk_seconds']:.0f}",
+                    f"{c['tokens_total'] / 1e6:.2f}",
                     f"{t['encode_seconds']:.0f}" if ok else BUSY,
                     f"{t['chunks_per_second']:.1f}" if ok else BUSY,
-                    f"{t['cpu_busy_percent_before_encode']:.0f}",
+                    f"{t['tokens_per_second']:.0f}" if ok else BUSY,
                 ]
             )
     header = [
         "Configuration",
         "Chunks",
+        "Mean tokens",
+        "Median / max tokens",
         "Tokens encoded (M)",
-        "Tokens per chunk, median / max",
-        "Chunking (s)",
         "Encoding (s)",
         "Chunks/s",
-        "CPU busy before (%)",
+        "Tokens/s",
     ]
     return table(header, rows)
 
