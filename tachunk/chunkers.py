@@ -9,8 +9,8 @@
 - structure_aware: the text before and after the table is split exactly as
   `recursive` splits it, but the table becomes chunks of its own: the whole
   table if it fits, otherwise groups of whole rows, each with the header row
-  repeated. With `context=True` the sentence right before the table is put
-  in front of every table chunk as well.
+  and the Markdown separator line repeated. With `context=True` the sentence
+  right before the table is put in front of every table chunk as well.
 
 Every chunk records which evidence units it holds entirely (`full`) and
 which it holds at least in part (`part`), from exact character spans.
@@ -217,10 +217,24 @@ def table_piece(
     return Chunk(page.page_id, text, tok.count(text), full, frozenset(part))
 
 
+def cut_unit(page_id: str, unit: Unit, tok: Tokenizer, budget: int) -> list[Chunk]:
+    """A unit that is longer than the budget on its own, cut into token windows."""
+    doc, spans = compose([[(unit, unit.text)]])
+    chunks = (span_chunk(page_id, doc, spans, s, e, tok) for s, e in token_windows(doc, 0, len(doc), tok, budget, 0))
+    return [c for c in chunks if c is not None]
+
+
 def table_chunks(
     page: Page, tok: Tokenizer, budget: int, context: bool = False, stats: Counter | None = None
 ) -> list[Chunk]:
-    """The table as one chunk if it fits; else groups of whole rows, filled in order, each with the header."""
+    """The table as one chunk if it fits; else groups of whole rows, filled in order, each with the header.
+
+    Rare cases, all counted in `stats` so that they show in the results:
+    - the context sentence does not fit with the header and one row: that piece goes without it;
+    - a row does not fit even with the header alone: such rows are grouped without the header, and the
+      header gets a chunk of its own if no other chunk holds it;
+    - a row is longer than the budget on its own: it is cut into token windows.
+    """
     if not page.table:
         return []
     stats = Counter() if stats is None else stats
@@ -235,34 +249,50 @@ def table_chunks(
     groups.append(current)  # also the header-only table, with no rows
     stats["tables"] += 1
     stats["tables_split"] += len(groups) > 1
-    chunks = []
-    for rows in groups:
-        # Only a group of one row (or a header-only table) can be over the budget here.
-        for attempt in ({"context": ctx, "header": True}, {"context": None, "header": True}):
-            piece = table_piece(page, rows, tok, attempt["context"], attempt["header"])
-            if piece.tokens <= budget:
-                if ctx is not None and attempt["context"] is None:
-                    stats["context_dropped"] += 1
-                chunks.append(piece)
-                break
-        else:
-            # A single row that does not fit with its header: the header is left out, and if the row alone
-            # is still too long it is cut by tokens. Counted, so that it shows in the results.
-            stats["header_dropped"] += bool(rows)
-            for unit in rows or [page.header]:
-                if tok.count(unit.text) <= budget:
-                    chunks.append(
-                        Chunk(
-                            page.page_id, unit.text, tok.count(unit.text), frozenset({unit.uid}), frozenset({unit.uid})
-                        )
-                    )
-                    continue
+
+    chunks: list[Chunk] = []
+    loose: list[Unit] = []  # rows that do not fit with the header, grouped without it
+
+    def flush_loose() -> None:
+        group: list[Unit] = []
+        for row in loose:
+            if tok.count(row.text) > budget:
+                if group:
+                    chunks.append(table_piece(page, group, tok, None, header=False))
+                    group = []
                 stats["rows_cut"] += 1
-                doc, spans = compose([[(unit, unit.text)]])
-                for s, e in token_windows(doc, 0, len(doc), tok, budget, 0):
-                    chunk = span_chunk(page.page_id, doc, spans, s, e, tok)
-                    if chunk is not None:
-                        chunks.append(chunk)
+                chunks.extend(cut_unit(page.page_id, row, tok, budget))
+                continue
+            if group and table_piece(page, group + [row], tok, None, header=False).tokens > budget:
+                chunks.append(table_piece(page, group, tok, None, header=False))
+                group = []
+            group.append(row)
+        if group:
+            chunks.append(table_piece(page, group, tok, None, header=False))
+        stats["rows_without_header"] += len(loose)
+        loose.clear()
+
+    for rows in groups:
+        piece = table_piece(page, rows, tok, ctx)
+        if piece.tokens > budget and ctx is not None:
+            piece = table_piece(page, rows, tok, None)
+            stats["context_dropped"] += piece.tokens <= budget
+        if piece.tokens <= budget:
+            flush_loose()
+            chunks.append(piece)
+        else:  # only a group of one row can get here
+            loose.extend(rows)
+    if loose:
+        stats["tables_with_rows_without_header"] += 1
+        flush_loose()
+    if not any(page.header.uid in c.full for c in chunks):
+        header = table_piece(page, [], tok, None)  # the header and the separator line
+        stats["header_alone"] += 1
+        if header.tokens <= budget:
+            chunks.insert(0, header)
+        else:
+            stats["header_cut"] += 1
+            chunks[:0] = cut_unit(page.page_id, page.header, tok, budget)
     return chunks
 
 
