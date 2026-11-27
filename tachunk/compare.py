@@ -43,6 +43,8 @@ def paired(a: list[float], b: list[float], clusters: list[str]) -> dict:
         "ci95_per_question": [independent["low"], independent["high"]],
         "p_clustered": p,
         "resolved": (clustered["low"] > 0 or clustered["high"] < 0) and p < 0.05,
+        "questions_a_better": sum(x > y for x, y in zip(a, b, strict=True)),
+        "questions_b_better": sum(x < y for x, y in zip(a, b, strict=True)),
     }
 
 

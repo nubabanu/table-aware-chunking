@@ -146,12 +146,11 @@ def score(questions, chunks: list[Chunk], order: np.ndarray) -> dict[str, list[f
 
 def write_result(path: Path, result: dict) -> None:
     """Indented JSON, except that each per-question list stays on one line (the files stay readable and small)."""
-    head = json.dumps({k: v for k, v in result.items() if k != "per_question"}, indent=1)
+    rest = {k: v for k, v in result.items() if k != "per_question"}
+    opening = json.dumps(rest, indent=1)[: -len("\n}")] + ",\n" if rest else "{\n"
     lists = ",\n".join(f'  "{m}": {json.dumps(values)}' for m, values in result["per_question"].items())
-    if not head.endswith("\n}"):
-        raise ValueError("unexpected JSON layout")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(head[:-2] + ',\n "per_question": {\n' + lists + "\n }\n}\n", encoding="utf-8")
+    path.write_text(opening + ' "per_question": {\n' + lists + "\n }\n}\n", encoding="utf-8")
 
 
 def write_questions(out: Path, questions) -> None:

@@ -98,6 +98,7 @@ def comparison_table(rows: list[dict]) -> str:
             interval(*c["ci95_per_question"]),
             f"{c['p_clustered']:.4f}",
             "yes" if c["resolved"] else "no",
+            f"{c['questions_a_better']} / {c['questions_b_better']}",
         ]
         for c in rows
     ]
@@ -112,6 +113,7 @@ def comparison_table(rows: list[dict]) -> str:
         "95 % interval, per question",
         "p (by page)",
         "Resolved?",
+        "Questions A better / B better",
     ]
     return table(header, body)
 

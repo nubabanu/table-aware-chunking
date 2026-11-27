@@ -94,3 +94,27 @@ def test_every_configured_chunker_runs():
     for name in settings.CHUNKERS:
         for budget in settings.BUDGETS:
             assert chunk_page(name, pages[0], WordTokenizer(), budget, Counter())
+
+
+def test_compare_writes_the_planned_comparisons(tmp_path):
+    from tachunk import compare
+
+    questions = [
+        {"id": f"q{i}", "split": "test" if i < 6 else "train", "page": f"p{i // 2}", "evidence": "table", "gold": []}
+        for i in range(10)
+    ]
+    (tmp_path / "questions.json").write_text(json.dumps(questions), encoding="utf-8")
+    values = {"structure": [1.0] * 10, "fixed": [0.0, 1.0] * 5, "recursive": [1.0] * 10}
+    for chunker, column in values.items():
+        per_question = {m: column for m in settings.COMPARISON_METRICS}
+        run.write_result(tmp_path / "e5-small" / f"{chunker}-256.json", {"per_question": per_question})
+    rows = compare.run(tmp_path, "e5-small")
+    names = {(r["comparison"], r["questions_set"], r["evidence"]) for r in rows}
+    assert ("structure - fixed", "test", "all") in names and ("structure - recursive", "replication", "all") in names
+    assert not any(r["comparison"].startswith("structure+context") for r in rows)  # that run is missing
+    row = next(r for r in rows if r["comparison"] == "structure - fixed" and r["questions_set"] == "test")
+    assert row["difference"] == 0.5 and row["questions"] == 6 and row["clusters"] == 3
+    assert (row["questions_a_better"], row["questions_b_better"]) == (3, 0)
+    tied = next(r for r in rows if r["comparison"] == "structure - recursive" and r["evidence"] == "all")
+    assert tied["difference"] == 0 and not tied["resolved"]
+    assert json.loads((tmp_path / "comparisons.json").read_text(encoding="utf-8"))["e5-small"] == rows
