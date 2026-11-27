@@ -1,0 +1,187 @@
+{
+ "data": {
+  "source": "https://github.com/czyssrs/FinQA",
+  "commit": "0f16e2867befa6840783e58be38c9efb9229d742",
+  "licence": "MIT (LICENSE in the FinQA repository)",
+  "files": {
+   "train": {
+    "path": "dataset/train.json",
+    "sha256": "49f237eb9779b569473b26b08048867d04635a7cc39ad6a7a5664c55bb428db6"
+   },
+   "dev": {
+    "path": "dataset/dev.json",
+    "sha256": "a847fb7e0d61a3125a1e2909852df6b89f1ee64d2c5ff1bf689e332214deee51"
+   },
+   "test": {
+    "path": "dataset/test.json",
+    "sha256": "831dbfb2e785dbc227f895ce3f24046433467aec67b09db2bd6ac7692a8a30dc"
+   }
+  },
+  "licence_file_sha256": "92c0e67bd762c15c07ba60de09558338315a8ebf99aac4f51f487179809ac087",
+  "derived": {
+   "pages": 2789,
+   "questions": 8281,
+   "questions_by_split": {
+    "train": 6251,
+    "dev": 883,
+    "test": 1147
+   },
+   "pages_by_split": {
+    "train": 2110,
+    "dev": 299,
+    "test": 380
+   },
+   "evidence_by_split": {
+    "train": {
+     "text": 1458,
+     "mixed": 870,
+     "table": 3923
+    },
+    "dev": {
+     "table": 542,
+     "mixed": 143,
+     "text": 198
+    },
+    "test": {
+     "table": 706,
+     "text": 283,
+     "mixed": 158
+    }
+   },
+   "gold_units_dropped": 6,
+   "questions_dropped": 0,
+   "pages_sha256": "e76a78c78685d1d84814aba63dcefa203c3d76bc3ff8cc98eed2e5624c3955fd",
+   "questions_sha256": "c7d205d40b03dfe6c968d8154d556de91b6ead54c1fbab39389971472dd2a58f"
+  },
+  "smoke": false
+ },
+ "settings": {
+  "budgets": [
+   256,
+   128
+  ],
+  "overlap": {
+   "256": 32,
+   "128": 16
+  },
+  "context_limit": {
+   "256": 64,
+   "128": 32
+  },
+  "separators": [
+   "\n\n",
+   "\n",
+   ". ",
+   " "
+  ],
+  "chunkers": [
+   "fixed",
+   "recursive",
+   "structure",
+   "structure+context"
+  ],
+  "comparisons": [
+   [
+    "structure",
+    "fixed"
+   ],
+   [
+    "structure",
+    "recursive"
+   ],
+   [
+    "structure+context",
+    "structure"
+   ]
+  ],
+  "comparisons_added_after_the_run": [
+   [
+    "structure+context",
+    "recursive"
+   ]
+  ],
+  "comparison_metrics": [
+   "recall@5",
+   "intact@5",
+   "ndcg@10"
+  ],
+  "primary_split": "test",
+  "ks": [
+   1,
+   3,
+   5,
+   10
+  ],
+  "seed": 42,
+  "bootstrap_samples": 10000,
+  "permutations": 10000
+ },
+ "machine": {
+  "cpu": "AMD Ryzen 7 5800HS with Radeon Graphics",
+  "physical_cores": 8,
+  "logical_cores": 16,
+  "ram_gb": 16.5,
+  "os": "Windows-11-10.0.26200-SP0",
+  "python": "3.12.16",
+  "torch_threads": 8,
+  "gpu": false,
+  "packages": {
+   "torch": "2.15.0+cpu",
+   "transformers": "5.24.1",
+   "sentence-transformers": "6.3.0",
+   "tokenizers": "0.23.3",
+   "numpy": "2.5.5",
+   "huggingface_hub": "2.4.0"
+  }
+ },
+ "embedders": {
+  "e5-small": {
+   "repo": "intfloat/multilingual-e5-small",
+   "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+   "query_prefix": "query: ",
+   "passage_prefix": "passage: ",
+   "runs": {
+    "fixed-256": {
+     "chunks": 13501,
+     "encode_seconds": 724.6335481999995,
+     "finished_at": "2026-11-27T20:09:14+00:00"
+    },
+    "recursive-256": {
+     "chunks": 15193,
+     "encode_seconds": 896.4143332999956,
+     "finished_at": "2026-11-27T20:10:14+00:00"
+    },
+    "structure-256": {
+     "chunks": 16030,
+     "encode_seconds": 1067.6285783000058,
+     "finished_at": "2026-11-27T20:10:26+00:00"
+    },
+    "structure+context-256": {
+     "chunks": 16321,
+     "encode_seconds": 843.1480661000096,
+     "finished_at": "2026-11-27T20:10:41+00:00"
+    },
+    "fixed-128": {
+     "chunks": 26034,
+     "encode_seconds": 683.6976921000023,
+     "finished_at": "2026-11-27T20:11:14+00:00"
+    },
+    "recursive-128": {
+     "chunks": 29541,
+     "encode_seconds": 659.6798138000013,
+     "finished_at": "2026-11-27T20:31:19+00:00"
+    },
+    "structure-128": {
+     "chunks": 30437,
+     "encode_seconds": 693.677105499999,
+     "finished_at": "2026-11-27T20:32:26+00:00"
+    },
+    "structure+context-128": {
+     "chunks": 32129,
+     "encode_seconds": 772.7155966999999,
+     "finished_at": "2026-11-27T20:33:36+00:00"
+    }
+   }
+  }
+ }
+}
