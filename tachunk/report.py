@@ -117,8 +117,9 @@ def comparison_table(rows: list[dict]) -> str:
 
 
 def timed(r: dict) -> bool:
-    busy = r["timing"]["cpu_busy_percent_before_encode"]
-    return not r["timing"]["encode_from_cache"] and busy <= settings.TIMING_MAX_CPU_BUSY_PERCENT
+    """Encoding times count only if the CPU was nearly idle when encoding started. Vectors read back from the
+    cache keep the time measured when they were encoded."""
+    return r["timing"]["cpu_busy_percent_before_encode"] <= settings.TIMING_MAX_CPU_BUSY_PERCENT
 
 
 def cost_table(results: dict[str, dict]) -> str:
@@ -157,24 +158,25 @@ def structure_table(results: dict[str, dict]) -> str:
     for budget in settings.BUDGETS:
         for r in ordered(results, budget):
             c, t = r["chunks"], r["chunks"]["tables"]
+            structure = "tables" in t
             rows.append(
                 [
                     r["config"],
                     f"{c['units_never_whole']} of {c['units']}",
-                    str(t.get("tables", "-")),
-                    str(t.get("tables_split", "-")),
-                    str(t.get("context_dropped", 0)) if "tables" in t else "-",
-                    str(t.get("header_dropped", 0)) if "tables" in t else "-",
-                    str(t.get("rows_cut", 0)) if "tables" in t else "-",
+                    str(t["tables_split"]) if structure else "-",
+                    str(t.get("context_dropped", 0)) if structure and "context" in r["chunker"] else "-",
+                    f"{t.get('rows_without_header', 0)} ({t.get('tables_with_rows_without_header', 0)})"
+                    if structure
+                    else "-",
+                    str(t.get("rows_cut", 0)) if structure else "-",
                 ]
             )
     header = [
         "Configuration",
         "Units no chunk holds whole",
-        "Tables",
-        "Tables split by rows",
-        "Context sentence left out",
-        "Header left out",
+        "Tables split into row groups",
+        "Table pieces without the context sentence",
+        "Rows that do not fit with the header (tables)",
         "Rows cut",
     ]
     return table(header, rows)
