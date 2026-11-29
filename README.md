@@ -1,5 +1,11 @@
 # Table-aware chunking: does keeping tables whole help retrieval?
 
+[![ci](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml)
+
+Does a chunker that keeps tables whole find the evidence for a question more often than one that cuts by length? Against fixed token windows, yes: +9.3 points recall@5 at 256 tokens (95 % interval +5.7 to +13.0) and +11.7 at 128 tokens (+8.1 to +15.3), on all 1,147 FinQA test questions. Against a recursive splitter it depends on the size: no measurable gain at 256 tokens (+1.2, interval -0.6 to +3.1), +3.3 at 128 tokens (+1.6 to +5.0). Every figure comes from [results/comparisons.json](results/comparisons.json) and the files in [results/e5-small/](results/e5-small/).
+
+To reproduce: `python -m tachunk all` on a CPU with Python 3.12 and about 3 GB of free disk (setup under [How to reproduce](#how-to-reproduce)).
+
 A RAG knowledge base starts by cutting documents into chunks. Most pipelines cut by length: fixed token windows, or a recursive splitter that prefers paragraph and line breaks.
 Financial and technical documents are full of tables, and a length-based splitter can cut a table in the middle of a row or separate a row from its header.
 This repository measures whether a structure-aware chunker, which keeps every table whole (or in groups of whole rows, each with the header repeated), finds the evidence for a question more often than the two common defaults, at the same size budget, with the same embedding model, on the same questions.
