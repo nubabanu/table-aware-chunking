@@ -1,6 +1,7 @@
 .venv/
 __pycache__/
 .pytest_cache/
+.coverage
 .ruff_cache/
 # Downloads (FinQA files, checked by SHA-256) and stored vectors: large, rebuilt by the code.
 cache/
