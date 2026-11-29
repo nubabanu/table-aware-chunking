@@ -18,3 +18,13 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM"]
 [tool.typos.default]
 # The German summary of the README.
 extend-ignore-re = ['(?s)## Kurzfassung\n.*?\n## ']
+
+[tool.coverage.run]
+branch = true
+source = ["tachunk"]
+
+[tool.coverage.report]
+# 65.9 % on 29 Nov 2026. The floor is the multiple of 5 at least one point below,
+# so that a small difference between Linux and Windows runs cannot fail it.
+# Raise it when tests are added; never lower it.
+fail_under = 60
