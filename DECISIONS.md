@@ -42,7 +42,7 @@ The tests run under coverage.py (`coverage run -m pytest`, with branch coverage)
 
 ### pip-audit
 
-`.github/workflows/pip-audit.yml` installs the packages the way CI installs them for the tests and checks every installed package, the dependencies of the dependencies included, against the Python advisory database: on pull requests, on pushes to `main` and every Monday, because new advisories appear without any change here. Packages it cannot check are listed as skipped: the CPU build of PyTorch, whose version ends in `+cpu`. Rejected: Dependabot alerts alone, which see only the packages named in the requirement files, and `pypa/gh-action-pip-audit`, a wrapper around the same tool whose last release is from August 2024.
+`.github/workflows/pip-audit.yml` installs the packages the way CI installs them for the tests and checks every installed package, the dependencies of the dependencies included, against the Python advisory database: on pull requests, on pushes to `main` and every Monday, because new advisories appear without any change here. Packages it cannot check are listed as skipped: the CPU build of PyTorch, whose version ends in `+cpu`. PyTorch needs setuptools on Python 3.12, and the PyTorch CPU index offers it only up to 78.1.0, which has known advisories, so `requirements-dev.txt` pins setuptools 84.2.1 from PyPI; `requirements.txt`, the versions of the published run, is unchanged. Rejected: Dependabot alerts alone, which see only the packages named in the requirement files, and `pypa/gh-action-pip-audit`, a wrapper around the same tool whose last release is from August 2024.
 
 ### Actions pinned to commit SHAs
 
