@@ -14,3 +14,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.typos.default]
+# The German summary of the README.
+extend-ignore-re = ['(?s)## Kurzfassung\n.*?\n## ']
