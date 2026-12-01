@@ -11,14 +11,18 @@ import statistics
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
 from tachunk import finqa, metrics, settings
 from tachunk.chunkers import Chunk, chunk_page
+from tachunk.document import Page
 from tachunk.fetch import load_model
+from tachunk.finqa import Question
 from tachunk.machine import Timer, cpu_busy_percent, describe
-from tachunk.tokens import HuggingFaceTokenizer
+from tachunk.tokens import HuggingFaceTokenizer, Tokenizer
 
 PER_QUESTION_DECIMALS = 4
 
@@ -31,20 +35,21 @@ def text_sha256(texts: list[str]) -> str:
     return digest.hexdigest()
 
 
-def chunk_collection(pages, chunker: str, budget: int, tok) -> tuple[list[Chunk], Counter]:
+def chunk_collection(pages: list[Page], chunker: str, budget: int, tok: Tokenizer) -> tuple[list[Chunk], Counter[str]]:
     chunks: list[Chunk] = []
-    table_stats: Counter = Counter()
+    table_stats: Counter[str] = Counter()
     for page in pages:
         chunks += chunk_page(chunker, page, tok, budget, table_stats)
     return chunks, table_stats
 
 
-def check_chunks(pages, chunks: list[Chunk], budget: int) -> dict:
+def check_chunks(pages: list[Page], chunks: list[Chunk], budget: int) -> dict[str, int]:
     """Stop if a chunk is over the budget or a unit is in no chunk at all. Count the units no chunk holds whole."""
     over = [c for c in chunks if c.tokens > budget]
     if over:
         raise AssertionError(f"{len(over)} chunks are over the budget of {budget} tokens, e.g. {over[0].text[:80]!r}")
-    full, part = defaultdict(set), defaultdict(set)
+    full: dict[str, set[str]] = defaultdict(set)
+    part: dict[str, set[str]] = defaultdict(set)
     for c in chunks:
         full[c.page_id] |= c.full
         part[c.page_id] |= c.part
@@ -58,7 +63,7 @@ def check_chunks(pages, chunks: list[Chunk], budget: int) -> dict:
     }
 
 
-def chunk_summary(chunks: list[Chunk], pages) -> dict:
+def chunk_summary(chunks: list[Chunk], pages: list[Page]) -> dict[str, Any]:
     tokens = [c.tokens for c in chunks]
     return {
         "count": len(chunks),
@@ -71,27 +76,28 @@ def chunk_summary(chunks: list[Chunk], pages) -> dict:
     }
 
 
-def encode(model, texts: list[str]) -> np.ndarray:
+def encode(model: Any, texts: list[str]) -> npt.NDArray[np.float32]:
     import torch
 
     with torch.inference_mode():
-        return model.encode(
+        encoded = model.encode(
             texts,
             batch_size=settings.ENCODE_BATCH_SIZE,
             normalize_embeddings=True,
             convert_to_numpy=True,
             show_progress_bar=False,
-        ).astype(np.float32)
+        )
+        return np.asarray(encoded, dtype=np.float32)
 
 
-def cached_encode(model, texts: list[str], path: Path) -> tuple[np.ndarray, dict]:
+def cached_encode(model: Any, texts: list[str], path: Path) -> tuple[npt.NDArray[np.float32], dict[str, Any]]:
     """Encode `texts`, or read the vectors stored for exactly these texts. Returns vectors and timing."""
     meta_path = path.with_suffix(".json")
     sha = text_sha256(texts)
     if path.exists() and meta_path.exists():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
         if meta["texts_sha256"] == sha:
-            return np.load(path), meta | {"from_cache": True}
+            return np.asarray(np.load(path), dtype=np.float32), meta | {"from_cache": True}
     busy = cpu_busy_percent()
     with Timer() as timer:
         vectors = encode(model, texts)
@@ -109,16 +115,18 @@ def cached_encode(model, texts: list[str], path: Path) -> tuple[np.ndarray, dict
     return vectors, meta | {"from_cache": False}
 
 
-def top_chunks(query_vectors: np.ndarray, chunk_vectors: np.ndarray, depth: int) -> np.ndarray:
+def top_chunks(
+    query_vectors: npt.NDArray[np.float32], chunk_vectors: npt.NDArray[np.float32], depth: int
+) -> npt.NDArray[np.intp]:
     """Indices of the `depth` best chunks per query, best first; equal scores keep the chunk order."""
-    rows = []
+    rows: list[npt.NDArray[np.intp]] = []
     for start in range(0, len(query_vectors), settings.SEARCH_BATCH_SIZE):
         scores = query_vectors[start : start + settings.SEARCH_BATCH_SIZE] @ chunk_vectors.T
         rows.append(np.argsort(-scores, axis=1, kind="stable")[:, :depth])
     return np.concatenate(rows)
 
 
-def question_groups(questions) -> dict[str, list[int]]:
+def question_groups(questions: list[Question]) -> dict[str, list[int]]:
     """The primary set (test split) and the replication set (all other splits), as positions in `questions`."""
     groups = {
         settings.PRIMARY_SPLIT: [i for i, q in enumerate(questions) if q.split == settings.PRIMARY_SPLIT],
@@ -131,20 +139,22 @@ def means(per_question: dict[str, list[float]], positions: list[int]) -> dict[st
     return {m: float(np.mean([values[i] for i in positions])) for m, values in per_question.items()}
 
 
-def score(questions, chunks: list[Chunk], order: np.ndarray) -> dict[str, list[float]]:
+def score(
+    questions: list[Question], chunks: list[Chunk], order: npt.NDArray[np.integer[Any]]
+) -> dict[str, list[float]]:
     by_page: dict[str, list[Chunk]] = defaultdict(list)
     for c in chunks:
         by_page[c.page_id].append(c)
     per_question: dict[str, list[float]] = defaultdict(list)
     for q, row in zip(questions, order, strict=True):
-        ranked = [chunks[i] for i in row]
+        ranked = [chunks[int(i)] for i in row]
         values = metrics.question_metrics(ranked, by_page[q.page_id], q.page_id, frozenset(q.gold), settings.KS)
         for name, value in values.items():
             per_question[name].append(round(value, PER_QUESTION_DECIMALS))
     return dict(per_question)
 
 
-def write_result(path: Path, result: dict) -> None:
+def write_result(path: Path, result: dict[str, Any]) -> None:
     """Indented JSON, except that each per-question list stays on one line (the files stay readable and small)."""
     rest = {k: v for k, v in result.items() if k != "per_question"}
     opening = json.dumps(rest, indent=1)[: -len("\n}")] + ",\n" if rest else "{\n"
@@ -153,7 +163,7 @@ def write_result(path: Path, result: dict) -> None:
     path.write_text(opening + ' "per_question": {\n' + lists + "\n }\n}\n", encoding="utf-8", newline="\n")
 
 
-def write_questions(out: Path, questions) -> None:
+def write_questions(out: Path, questions: list[Question]) -> None:
     rows = [
         {"id": q.qid, "split": q.split, "page": q.page_id, "evidence": q.evidence, "gold": list(q.gold)}
         for q in questions
@@ -162,7 +172,14 @@ def write_questions(out: Path, questions) -> None:
     (out / "questions.json").write_text(json.dumps(rows, indent=0) + "\n", encoding="utf-8", newline="\n")
 
 
-def write_manifest(out: Path, embedder_key: str, data_summary: dict, fingerprint: dict, runs: dict, smoke: bool):
+def write_manifest(
+    out: Path,
+    embedder_key: str,
+    data_summary: dict[str, Any],
+    fingerprint: dict[str, str],
+    runs: dict[str, Any],
+    smoke: bool,
+) -> None:
     path = out / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     model = settings.embedder(embedder_key)
@@ -248,7 +265,8 @@ def run(
             with Timer() as search_time:
                 order = top_chunks(query_vectors, chunk_vectors, max(settings.KS))
             per_question = score(questions, chunks, order)
-            result = {
+            means_by_group = {g: means(per_question, positions) for g, positions in groups.items()}
+            result: dict[str, Any] = {
                 "config": name,
                 "chunker": chunker,
                 "budget": budget,
@@ -266,7 +284,7 @@ def run(
                     "search_seconds": search_time.seconds,
                     "query_encode_seconds": query_meta["encode_seconds"],
                 },
-                "means": {g: means(per_question, positions) for g, positions in groups.items()},
+                "means": means_by_group,
                 "means_by_evidence": {
                     g: {
                         kind: means(per_question, [i for i in positions if questions[i].evidence == kind])
@@ -279,7 +297,7 @@ def run(
                 "per_question": per_question,
             }
             write_result(out / embedder_key / f"{name}.json", result)
-            primary = result["means"].get(settings.PRIMARY_SPLIT, {})
+            primary = means_by_group.get(settings.PRIMARY_SPLIT, {})
             print(
                 f"{name}: recall@5 {primary.get('recall@5', float('nan')):.3f}, intact@5 "
                 f"{primary.get('intact@5', float('nan')):.3f}, nDCG@10 {primary.get('ndcg@10', float('nan')):.3f}; "

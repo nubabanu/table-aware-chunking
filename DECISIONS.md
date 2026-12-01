@@ -2,6 +2,24 @@
 
 Each entry: what was chosen, why, and what was rejected.
 
+## Benchmark design and statistics
+
+### One shared Markdown rendering with exact character-span provenance
+
+Every chunker receives the exact same rendered page (`tachunk/document.py`): one sentence per line, the table rendered as Markdown (header row, separator row, data rows), and blank lines between pre-table text, table, and post-table text. `compose()` records the exact `[start, end)` character span of every FinQA unit (`text_j` and `table_i`). Length-based chunkers (`fixed` and `recursive`) slice that string and derive `full` (`start <= s and e <= end`) and `part` (`s < end and start < e`) directly from character offsets, while `structure_aware` composes whole units explicitly. Rejected: substring matching (`unit.text in chunk.text`), which falsely credits duplicate short rows or numbers appearing elsewhere on the page, and separate input formats per chunker, which confound rendering differences with splitting strategy.
+
+### Repeated Markdown headers and a bounded pre-table context budget
+
+When a table exceeds `budget` tokens, `table_chunks` packs consecutive whole rows greedily and repeats both `page.header` and the Markdown separator line at the top of every piece so no row is separated from its column labels. In `structure+context`, the sentence immediately preceding the table is prepended to each table piece, capped at `budget // 4` tokens (`64` at `256`, `32` at `128`), and dropped on any piece where header + one row + context would exceed `budget`. Every fallback (`context_dropped`, `rows_without_header`, `rows_cut`, `header_alone`) is counted in `results/` rather than hidden. Rejected: splitting oversized rows silently or letting an unconstrained lead-in paragraph starve table rows of token budget at `128` tokens.
+
+### Evidence-intact metric alongside evidence recall
+
+`recall@k` measures whether gold units appear across the top-`k` chunks, whereas `intact@k` requires a single chunk among the top `k` to contain *all* gold units plus `table_0` whenever any gold unit is a table row (`tachunk/metrics.py`). That operationalizes whether a downstream reader receives self-contained evidence without cross-chunk table reassembly, and exposes the structural trade-off on mixed text+table questions (`intact@5 = 0` for `structure` without context). Rejected: page-level hit rate alone (`page@5`), which credits chunks from the right page that miss the answer rows entirely.
+
+### Page-clustered paired bootstrap and sign-flip tests
+
+FinQA averages roughly three questions per report page (`1,147` test questions across `380` pages). Questions on the same page share table geometry and splitting boundaries, so question-level resampling understates variance. `tachunk/stats.py` aggregates per-question differences `A - B` to page-level cluster sums and cluster sizes, then runs both a `10,000`-draw cluster bootstrap (weighting by cluster question counts so the estimand stays the per-question mean difference) and a `10,000`-draw page-clustered sign-flip test (`p >= 1 / 10,001`). Both clustered and naive per-question intervals are reported side by side in `README.md`. Rejected: unclustered paired t-tests or question-level bootstrap alone, which produce overly narrow intervals when questions on the same page move together.
+
 ## Checks and CI
 
 ### pre-commit runs the checks
@@ -16,9 +34,9 @@ One file, `.pre-commit-config.yaml`, lists every check with a pinned version. Th
 
 One fast tool for lint, import order and formatting. It used to run as a step of the test job; now it runs once, in the pre-commit job, at the same version (0.17.6) as in `requirements-dev.txt`. Rejected: flake8, isort and black, three tools for what ruff does alone.
 
-### No type checker yet
+### Strict static typing, dead-code detection, and module boundaries
 
-On 29 Nov 2026 `mypy --strict` reported 183 errors in 17 of 21 files (measured without PyTorch and transformers installed, which adds 5 import errors). 143 of them are missing type annotations (`no-untyped-def`, `no-untyped-call`, `type-arg`); the other 40 need reading one by one. Adding the annotations touches most functions, so it is a change of its own, reviewed on its own, not a lint fix. Until then mypy is not a hook.
+`mypy --strict` (`2.4.1`) checks all `tachunk/` and `tests/` modules (`tachunk/py.typed` marks the package as typed, and `tachunk/metrics.py` types ranked chunks structurally via `Protocol` so unit tests stay decoupled from chunker internals). `vulture` (`2.16`) flags unused functions, variables, and settings, and `import-linter` (`2.17`) enforces a five-layer architecture (`__main__ -> report | run -> compare | finqa | chunkers | metrics -> fetch | document | tokens | stats | machine -> settings`) plus mutual independence of `chunkers`, `metrics`, `stats`, `finqa`, and `machine`. Rejected: leaving `mypy` off or relying on visual review to keep retrieval metrics, statistics, and chunking logic decoupled.
 
 ### typos
 
@@ -38,7 +56,7 @@ Stops a commit that contains a key, a token or a password. Before a commit it re
 
 ### Coverage in the run summary
 
-The tests run under coverage.py (`coverage run -m pytest`, with branch coverage), and `coverage report --format=markdown` writes the table into the run summary, so every run shows what the tests reach. Coverage counts the package `tachunk/`; its command line and report run in the smoke step. The floor `fail_under = 65` in `pyproject.toml` fails the run when coverage drops: 67.0 % on 29 Nov 2026 with the packages of the CI job, rounded down to the multiple of 5 at least one point below, so that a small difference between Linux and Windows runs cannot fail it. Rejected: Codecov, a third-party app with a token; coverage comments on pull requests, which need a bot with write access; pytest-cov, a plugin for what one more command does.
+The tests run under coverage.py (`coverage run -m pytest`, with branch coverage), and `coverage report --format=markdown` writes the table into the run summary, so every run shows what the tests reach. Coverage counts the package `tachunk/`; its command line and smoke pipeline run in the smoke step, while `test_report_tables_match_committed_readme` verifies that all 13 Markdown tables in `README.md` match `results/` verbatim. The floor `fail_under = 70` in `pyproject.toml` fails the run when coverage drops. Rejected: Codecov, a third-party app with a token; coverage comments on pull requests, which need a bot with write access; pytest-cov, a plugin for what one more command does.
 
 ### pip-audit
 

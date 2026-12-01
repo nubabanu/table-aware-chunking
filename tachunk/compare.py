@@ -10,21 +10,23 @@ interval excludes 0 and the clustered sign-flip test gives p < 0.05.
 
 import json
 from pathlib import Path
+from typing import Any
 
 from tachunk import settings, stats
 
 
-def load_results(folder: Path) -> dict[str, dict]:
+def load_results(folder: Path) -> dict[str, dict[str, Any]]:
     if not folder.exists():
         return {}
     return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))}
 
 
-def load_questions(out: Path) -> list[dict]:
-    return json.loads((out / "questions.json").read_text(encoding="utf-8"))
+def load_questions(out: Path) -> list[dict[str, Any]]:
+    data: list[dict[str, Any]] = json.loads((out / "questions.json").read_text(encoding="utf-8"))
+    return data
 
 
-def groups(questions: list[dict]) -> dict[str, list[int]]:
+def groups(questions: list[dict[str, Any]]) -> dict[str, list[int]]:
     found = {
         settings.PRIMARY_SPLIT: [i for i, q in enumerate(questions) if q["split"] == settings.PRIMARY_SPLIT],
         "replication": [i for i, q in enumerate(questions) if q["split"] != settings.PRIMARY_SPLIT],
@@ -32,7 +34,7 @@ def groups(questions: list[dict]) -> dict[str, list[int]]:
     return {name: positions for name, positions in found.items() if positions}
 
 
-def paired(a: list[float], b: list[float], clusters: list[str]) -> dict:
+def paired(a: list[float], b: list[float], clusters: list[str]) -> dict[str, Any]:
     clustered = stats.bootstrap_interval(a, b, clusters, settings.BOOTSTRAP_SAMPLES, settings.SEED)
     independent = stats.bootstrap_interval(a, b, None, settings.BOOTSTRAP_SAMPLES, settings.SEED)
     p = stats.sign_flip_p(a, b, clusters, settings.PERMUTATIONS, settings.SEED)
@@ -45,17 +47,17 @@ def paired(a: list[float], b: list[float], clusters: list[str]) -> dict:
         "ci95_clustered": [clustered["low"], clustered["high"]],
         "ci95_per_question": [independent["low"], independent["high"]],
         "p_clustered": p,
-        "resolved": (clustered["low"] > 0 or clustered["high"] < 0) and p < 0.05,
+        "resolved": bool((clustered["low"] > 0 or clustered["high"] < 0) and p < 0.05),
         "questions_a_better": sum(x > y for x, y in zip(a, b, strict=True)),
         "questions_b_better": sum(x < y for x, y in zip(a, b, strict=True)),
     }
 
 
-def run(out: Path = Path(settings.RESULTS_DIR), embedder: str = settings.DEFAULT_EMBEDDER) -> list[dict]:
+def run(out: Path = Path(settings.RESULTS_DIR), embedder: str = settings.DEFAULT_EMBEDDER) -> list[dict[str, Any]]:
     results = load_results(out / embedder)
     questions = load_questions(out)
-    pages = [q["page"] for q in questions]
-    rows = []
+    pages = [str(q["page"]) for q in questions]
+    rows: list[dict[str, Any]] = []
     for budget in settings.BUDGETS:
         pairs = [(a, b, True) for a, b in settings.COMPARISONS] + [(a, b, False) for a, b in settings.EXTRA_COMPARISONS]
         for a, b, planned in pairs:

@@ -80,8 +80,9 @@ def table_lines(page: Page, rows: tuple[Unit, ...] | None = None) -> list[tuple[
     """The header, the separator line (no unit) and the given rows (all rows by default)."""
     if not page.table:
         return []
+    assert page.header is not None
     chosen = page.rows if rows is None else rows
-    return [(page.header, page.header.text), (None, separator_line(page))] + [(u, u.text) for u in chosen]
+    return [(page.header, page.header.text), (None, separator_line(page)), *((u, u.text) for u in chosen)]
 
 
 def compose(blocks: list[list[tuple[Unit | None, str]]]) -> tuple[str, dict[str, tuple[int, int]]]:

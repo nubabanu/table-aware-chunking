@@ -13,7 +13,19 @@ line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90", "PL", "RUF"]
+ignore = [
+    "PLC0415",
+    "PLR0912",
+    "PLR0913",
+    "PLR0914",
+    "PLR0915",
+    "PLR0917",
+    "PLR2004",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 18
 
 [tool.typos.default]
 # The German summary of the README.
@@ -28,4 +40,43 @@ source = ["tachunk"]
 # of 5 at least one point below, so that a small difference between Linux and
 # Windows runs cannot fail it.
 # Raise it when tests are added; never lower it.
-fail_under = 65
+fail_under = 70
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["tachunk", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["psutil.*", "sentence_transformers.*", "torch.*", "transformers.*"]
+ignore_missing_imports = true
+
+[tool.vulture]
+paths = ["tachunk", "tests"]
+min_confidence = 80
+
+[tool.importlinter]
+root_packages = ["tachunk"]
+
+[[tool.importlinter.contracts]]
+name = "Layered FinQA chunking, retrieval, and statistical reporting architecture"
+type = "layers"
+containers = ["tachunk"]
+layers = [
+    "__main__",
+    "report | run",
+    "compare | finqa | chunkers | metrics",
+    "fetch | document | tokens | stats | machine",
+    "settings",
+]
+
+[[tool.importlinter.contracts]]
+name = "Chunkers, metrics, statistics, dataset builder, and machine probe stay mutually independent"
+type = "independence"
+modules = [
+    "tachunk.chunkers",
+    "tachunk.metrics",
+    "tachunk.stats",
+    "tachunk.finqa",
+    "tachunk.machine",
+]

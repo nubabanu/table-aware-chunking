@@ -1,15 +1,25 @@
+import contextlib
+import io
 import json
 from collections import Counter
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-from tachunk import finqa, run, settings
+from tachunk import finqa, report, run, settings
 from tachunk.chunkers import chunk_page
 from tachunk.tokens import WordTokenizer
 
 
-def example(qid, page, gold, pre=("first sentence .", "second sentence ."), post=("after .",)):
+def example(
+    qid: str,
+    page: str,
+    gold: list[str],
+    pre: tuple[str, ...] = ("first sentence .", "second sentence ."),
+    post: tuple[str, ...] = ("after .",),
+) -> dict[str, Any]:
     return {
         "id": qid,
         "filename": page,
@@ -20,7 +30,7 @@ def example(qid, page, gold, pre=("first sentence .", "second sentence ."), post
     }
 
 
-def test_build_deduplicates_pages_and_keeps_finqa_evidence():
+def test_build_deduplicates_pages_and_keeps_finqa_evidence() -> None:
     data = {
         "train": [example("A/p1-1", "A/p1", ["table_1"]), example("A/p1-2", "A/p1", ["text_0", "table_2"])],
         "test": [example("B/p2-1", "B/p2", ["text_2"])],
@@ -33,13 +43,13 @@ def test_build_deduplicates_pages_and_keeps_finqa_evidence():
     assert summary["pages_by_split"] == {"train": 1, "test": 1}
 
 
-def test_build_refuses_a_page_that_changes():
+def test_build_refuses_a_page_that_changes() -> None:
     changed = example("A/p1-2", "A/p1", ["table_1"], pre=("other text .",))
     with pytest.raises(ValueError):
         finqa.build({"test": [example("A/p1-1", "A/p1", ["table_1"]), changed]})
 
 
-def test_gold_units_on_a_lone_full_stop_are_dropped():
+def test_gold_units_on_a_lone_full_stop_are_dropped() -> None:
     item = example("A/p1-1", "A/p1", ["text_1", "table_1"], pre=("first .", "."))
     only_dot = example("A/p1-2", "A/p1", ["text_1"], pre=("first .", "."))
     _, questions, summary = finqa.build({"test": [item, only_dot]})
@@ -47,7 +57,7 @@ def test_gold_units_on_a_lone_full_stop_are_dropped():
     assert summary["gold_units_dropped"] == 2 and summary["questions_dropped"] == 1
 
 
-def test_smoke_subset_and_fingerprint():
+def test_smoke_subset_and_fingerprint() -> None:
     items = [example(f"P{i}-1", f"P{i}", ["table_1"]) for i in range(40)]
     pages, questions, _ = finqa.build({"test": items})
     small_pages, small_questions = finqa.smoke_subset(pages, questions)
@@ -58,13 +68,13 @@ def test_smoke_subset_and_fingerprint():
     assert finqa.fingerprint(pages, questions) != finqa.fingerprint(small_pages, small_questions)
 
 
-def test_top_chunks_orders_best_first_and_keeps_ties_in_chunk_order():
+def test_top_chunks_orders_best_first_and_keeps_ties_in_chunk_order() -> None:
     queries = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
     chunks = np.array([[0.5, 0.5], [1.0, 0.0], [0.5, 0.5], [0.0, 1.0]], dtype=np.float32)
     assert run.top_chunks(queries, chunks, 3).tolist() == [[1, 0, 2], [3, 0, 2]]
 
 
-def test_score_and_checks_on_a_small_collection():
+def test_score_and_checks_on_a_small_collection() -> None:
     tok = WordTokenizer()
     pages, questions, _ = finqa.build(
         {"test": [example("A-1", "A", ["table_1"]), example("B-1", "B", ["text_0", "table_2"])]}
@@ -82,24 +92,24 @@ def test_score_and_checks_on_a_small_collection():
     assert values["intact@10"] == [1.0, 0.0]  # the text and the table row of B are in different chunks
 
 
-def test_write_result_keeps_valid_json(tmp_path):
+def test_write_result_keeps_valid_json(tmp_path: Path) -> None:
     result = {"config": "x", "means": {"test": {"recall@5": 0.5}}, "per_question": {"recall@5": [0.0, 1.0]}}
     path = tmp_path / "r.json"
     run.write_result(path, result)
     assert json.loads(path.read_text(encoding="utf-8")) == result
 
 
-def test_every_configured_chunker_runs():
+def test_every_configured_chunker_runs() -> None:
     pages, _, _ = finqa.build({"test": [example("A-1", "A", ["table_1"])]})
     for name in settings.CHUNKERS:
         for budget in settings.BUDGETS:
             assert chunk_page(name, pages[0], WordTokenizer(), budget, Counter())
 
 
-def test_compare_writes_the_planned_comparisons(tmp_path):
+def test_compare_writes_the_planned_comparisons(tmp_path: Path) -> None:
     from tachunk import compare
 
-    questions = [
+    questions: list[dict[str, Any]] = [
         {"id": f"q{i}", "split": "test" if i < 6 else "train", "page": f"p{i // 2}", "evidence": "table", "gold": []}
         for i in range(10)
     ]
@@ -118,3 +128,15 @@ def test_compare_writes_the_planned_comparisons(tmp_path):
     tied = next(r for r in rows if r["comparison"] == "structure - recursive" and r["evidence"] == "all")
     assert tied["difference"] == 0 and not tied["resolved"]
     assert json.loads((tmp_path / "comparisons.json").read_text(encoding="utf-8"))["e5-small"] == rows
+
+
+def test_report_tables_match_committed_readme() -> None:
+    root = Path(__file__).resolve().parent.parent
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        report.main(root / "results", settings.DEFAULT_EMBEDDER)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    blocks = [b.strip() for b in buf.getvalue().split("\n\n") if b.strip().startswith("|")]
+    assert len(blocks) == 13
+    for block in blocks:
+        assert block in readme

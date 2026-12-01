@@ -5,6 +5,7 @@ python -m tachunk report [--out results] [--embedder e5-small]
 
 import json
 from pathlib import Path
+from typing import Any
 
 from tachunk import settings
 from tachunk.compare import load_results
@@ -30,7 +31,7 @@ def table(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
-def ordered(results: dict[str, dict], budget: int) -> list[dict]:
+def ordered(results: dict[str, dict[str, Any]], budget: int) -> list[dict[str, Any]]:
     return [
         results[settings.config_name(c, budget)]
         for c in settings.CHUNKERS
@@ -38,7 +39,7 @@ def ordered(results: dict[str, dict], budget: int) -> list[dict]:
     ]
 
 
-def quality_table(results: dict[str, dict], budget: int, group: str) -> str:
+def quality_table(results: dict[str, dict[str, Any]], budget: int, group: str) -> str:
     rows = []
     for r in ordered(results, budget):
         m = r["means"][group]
@@ -71,7 +72,7 @@ def quality_table(results: dict[str, dict], budget: int, group: str) -> str:
     return table(header, rows)
 
 
-def evidence_table(results: dict[str, dict], budget: int, group: str) -> str:
+def evidence_table(results: dict[str, dict[str, Any]], budget: int, group: str) -> str:
     rows = []
     for r in ordered(results, budget):
         by = r["means_by_evidence"][group]
@@ -85,7 +86,7 @@ def evidence_table(results: dict[str, dict], budget: int, group: str) -> str:
     return table(header, rows)
 
 
-def comparison_table(rows: list[dict]) -> str:
+def comparison_table(rows: list[dict[str, Any]]) -> str:
     body = [
         [
             c["comparison"] + ("" if c.get("planned", True) else " (added after the run)"),
@@ -118,13 +119,13 @@ def comparison_table(rows: list[dict]) -> str:
     return table(header, body)
 
 
-def timed(r: dict) -> bool:
+def timed(r: dict[str, Any]) -> bool:
     """Encoding times count only if the CPU was nearly idle when encoding started. Vectors read back from the
     cache keep the time measured when they were encoded."""
-    return r["timing"]["cpu_busy_percent_before_encode"] <= settings.TIMING_MAX_CPU_BUSY_PERCENT
+    return bool(r["timing"]["cpu_busy_percent_before_encode"] <= settings.TIMING_MAX_CPU_BUSY_PERCENT)
 
 
-def cost_table(results: dict[str, dict]) -> str:
+def cost_table(results: dict[str, dict[str, Any]]) -> str:
     """Chunk counts, tokens encoded and encoding time. The chunking time is in the result files but not shown:
     it is short, and one run of it was stretched by the machine going to sleep."""
     rows = []
@@ -157,7 +158,7 @@ def cost_table(results: dict[str, dict]) -> str:
     return table(header, rows)
 
 
-def structure_table(results: dict[str, dict]) -> str:
+def structure_table(results: dict[str, dict[str, Any]]) -> str:
     rows = []
     for budget in settings.BUDGETS:
         for r in ordered(results, budget):

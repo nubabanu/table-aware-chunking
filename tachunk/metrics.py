@@ -8,19 +8,36 @@ variant also counts a unit that is only partly in a chunk.
 
 import math
 from collections.abc import Sequence
+from typing import Protocol
 
 from tachunk.document import HEADER_ID
 
 
-def found_units(ranked: Sequence, page_id: str, gold: frozenset[str], k: int, field: str = "full") -> set[str]:
+class RankedChunk(Protocol):
+    @property
+    def page_id(self) -> str: ...
+
+    @property
+    def full(self) -> frozenset[str]: ...
+
+    @property
+    def part(self) -> frozenset[str]: ...
+
+
+def found_units(
+    ranked: Sequence[RankedChunk], page_id: str, gold: frozenset[str], k: int, field: str = "full"
+) -> set[str]:
     found: set[str] = set()
     for chunk in ranked[:k]:
         if chunk.page_id == page_id:
-            found |= getattr(chunk, field) & gold
+            units = chunk.full if field == "full" else chunk.part
+            found |= units & gold
     return found
 
 
-def recall_at_k(ranked: Sequence, page_id: str, gold: frozenset[str], k: int, field: str = "full") -> float:
+def recall_at_k(
+    ranked: Sequence[RankedChunk], page_id: str, gold: frozenset[str], k: int, field: str = "full"
+) -> float:
     """Share of the gold evidence units that are in at least one of the first k chunks."""
     if not gold:
         raise ValueError("a question without gold evidence has no recall")
@@ -34,18 +51,18 @@ def needed_for_intact(gold: frozenset[str]) -> frozenset[str]:
     return gold
 
 
-def intact_at_k(ranked: Sequence, page_id: str, gold: frozenset[str], k: int) -> float:
+def intact_at_k(ranked: Sequence[RankedChunk], page_id: str, gold: frozenset[str], k: int) -> float:
     """1 if one of the first k chunks holds all the gold evidence (and the header, for table rows), else 0."""
     needed = needed_for_intact(gold)
     return float(any(c.page_id == page_id and needed <= c.full for c in ranked[:k]))
 
 
-def is_relevant(chunk, page_id: str, gold: frozenset[str]) -> bool:
+def is_relevant(chunk: RankedChunk, page_id: str, gold: frozenset[str]) -> bool:
     """A chunk is relevant if it holds at least one whole gold evidence unit."""
     return chunk.page_id == page_id and bool(chunk.full & gold)
 
 
-def ndcg_at_k(ranked: Sequence, page_id: str, gold: frozenset[str], relevant: int, k: int = 10) -> float:
+def ndcg_at_k(ranked: Sequence[RankedChunk], page_id: str, gold: frozenset[str], relevant: int, k: int = 10) -> float:
     """Binary nDCG: a relevant chunk at rank r is worth 1 / log2(r + 1); the ideal ranking puts all `relevant`
     relevant chunks of the collection first. If the chunker made no relevant chunk at all, the value is 0."""
     if relevant <= 0:
@@ -55,19 +72,19 @@ def ndcg_at_k(ranked: Sequence, page_id: str, gold: frozenset[str], relevant: in
     return dcg / ideal
 
 
-def mrr_at_k(ranked: Sequence, page_id: str, gold: frozenset[str], k: int = 10) -> float:
+def mrr_at_k(ranked: Sequence[RankedChunk], page_id: str, gold: frozenset[str], k: int = 10) -> float:
     for rank, chunk in enumerate(ranked[:k], start=1):
         if is_relevant(chunk, page_id, gold):
             return 1 / rank
     return 0.0
 
 
-def page_hit_at_k(ranked: Sequence, page_id: str, k: int) -> float:
+def page_hit_at_k(ranked: Sequence[RankedChunk], page_id: str, k: int) -> float:
     """1 if any of the first k chunks comes from the question's page, whatever it holds."""
     return float(any(c.page_id == page_id for c in ranked[:k]))
 
 
-def ceilings(page_chunks: Sequence, page_id: str, gold: frozenset[str]) -> dict[str, float]:
+def ceilings(page_chunks: Sequence[RankedChunk], page_id: str, gold: frozenset[str]) -> dict[str, float]:
     """What a perfect ranking could reach with these chunks: the share of gold units that some chunk of the
     page holds whole, and whether some chunk holds all of them (with the header)."""
     return {
@@ -77,7 +94,11 @@ def ceilings(page_chunks: Sequence, page_id: str, gold: frozenset[str]) -> dict[
 
 
 def question_metrics(
-    ranked: Sequence, page_chunks: Sequence, page_id: str, gold: frozenset[str], ks: Sequence[int]
+    ranked: Sequence[RankedChunk],
+    page_chunks: Sequence[RankedChunk],
+    page_id: str,
+    gold: frozenset[str],
+    ks: Sequence[int],
 ) -> dict[str, float]:
     """Every metric of one question. `ranked` is the top of the ranking over the whole collection,
     `page_chunks` all chunks of the question's page."""

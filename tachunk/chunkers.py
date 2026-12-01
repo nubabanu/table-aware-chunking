@@ -41,7 +41,9 @@ def strip_span(text: str, start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
-def span_chunk(page_id: str, doc: str, spans: dict[str, tuple[int, int]], start: int, end: int, tok: Tokenizer):
+def span_chunk(
+    page_id: str, doc: str, spans: dict[str, tuple[int, int]], start: int, end: int, tok: Tokenizer
+) -> Chunk | None:
     """The chunk doc[start:end], without surrounding whitespace, or None if nothing is left."""
     start, end = strip_span(doc, start, end)
     if start >= end:
@@ -55,10 +57,6 @@ def span_chunk(page_id: str, doc: str, spans: dict[str, tuple[int, int]], start:
 def length(doc: str, start: int, end: int, tok: Tokenizer) -> int:
     start, end = strip_span(doc, start, end)
     return tok.count(doc[start:end]) if start < end else 0
-
-
-# ---------------------------------------------------------------------------
-# Fixed-size token windows.
 
 
 def token_windows(doc: str, start: int, end: int, tok: Tokenizer, budget: int, overlap: int) -> list[tuple[int, int]]:
@@ -87,10 +85,6 @@ def fixed_size(page: Page, tok: Tokenizer, budget: int, overlap: int) -> list[Ch
         for s, e in token_windows(doc, 0, len(doc), tok, budget, overlap)
     )
     return [c for c in chunks if c is not None]
-
-
-# ---------------------------------------------------------------------------
-# Recursive splitting.
 
 
 def split_at(doc: str, start: int, end: int, separator: str) -> list[tuple[int, int]]:
@@ -171,10 +165,6 @@ def recursive(page: Page, tok: Tokenizer, budget: int, overlap: int) -> list[Chu
     return [c for c in chunks if c is not None]
 
 
-# ---------------------------------------------------------------------------
-# Structure-aware: text as in `recursive`, tables whole or in groups of whole rows with the header.
-
-
 def text_chunks(page_id: str, units: tuple[Unit, ...], tok: Tokenizer, budget: int, overlap: int) -> list[Chunk]:
     doc, spans = compose([[(u, u.text) for u in units]])
     chunks = (
@@ -209,6 +199,7 @@ def table_piece(
         unit, text, whole = context
         lines.append((unit if whole else None, text))
     if header:
+        assert page.header is not None
         lines += [(page.header, page.header.text), (None, separator_line(page))]
     lines += [(u, u.text) for u in rows]
     text, spans = compose([lines])
@@ -225,7 +216,7 @@ def cut_unit(page_id: str, unit: Unit, tok: Tokenizer, budget: int) -> list[Chun
 
 
 def table_chunks(
-    page: Page, tok: Tokenizer, budget: int, context: bool = False, stats: Counter | None = None
+    page: Page, tok: Tokenizer, budget: int, context: bool = False, stats: Counter[str] | None = None
 ) -> list[Chunk]:
     """The table as one chunk if it fits; else groups of whole rows, filled in order, each with the header.
 
@@ -237,12 +228,13 @@ def table_chunks(
     """
     if not page.table:
         return []
+    assert page.header is not None
     stats = Counter() if stats is None else stats
     ctx = context_line(page, tok, budget // settings.CONTEXT_SHARE) if context else None
     groups: list[list[Unit]] = []
     current: list[Unit] = []
     for row in page.rows:
-        if current and table_piece(page, current + [row], tok, ctx).tokens > budget:
+        if current and table_piece(page, [*current, row], tok, ctx).tokens > budget:
             groups.append(current)
             current = []
         current.append(row)
@@ -263,7 +255,7 @@ def table_chunks(
                 stats["rows_cut"] += 1
                 chunks.extend(cut_unit(page.page_id, row, tok, budget))
                 continue
-            if group and table_piece(page, group + [row], tok, None, header=False).tokens > budget:
+            if group and table_piece(page, [*group, row], tok, None, header=False).tokens > budget:
                 chunks.append(table_piece(page, group, tok, None, header=False))
                 group = []
             group.append(row)
@@ -297,7 +289,7 @@ def table_chunks(
 
 
 def structure_aware(
-    page: Page, tok: Tokenizer, budget: int, overlap: int, context: bool = False, stats: Counter | None = None
+    page: Page, tok: Tokenizer, budget: int, overlap: int, context: bool = False, stats: Counter[str] | None = None
 ) -> list[Chunk]:
     return (
         text_chunks(page.page_id, page.pre, tok, budget, overlap)
@@ -306,7 +298,7 @@ def structure_aware(
     )
 
 
-def chunk_page(name: str, page: Page, tok: Tokenizer, budget: int, stats: Counter | None = None) -> list[Chunk]:
+def chunk_page(name: str, page: Page, tok: Tokenizer, budget: int, stats: Counter[str] | None = None) -> list[Chunk]:
     """The chunker called `name` in settings.CHUNKERS, at `budget`, with the overlap the settings give."""
     overlap = settings.overlap(budget)
     if name == "fixed":

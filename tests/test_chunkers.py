@@ -4,6 +4,7 @@ import pytest
 
 from tachunk import settings
 from tachunk.chunkers import (
+    Chunk,
     chunk_page,
     context_line,
     fixed_size,
@@ -14,7 +15,7 @@ from tachunk.chunkers import (
     table_chunks,
     token_windows,
 )
-from tachunk.document import HEADER_ID, page_from_finqa, separator_line
+from tachunk.document import HEADER_ID, Page, page_from_finqa, separator_line
 from tachunk.tokens import WordTokenizer
 
 from .helpers import sample_page, words
@@ -23,12 +24,12 @@ TOK = WordTokenizer()
 BUDGETS = (12, 20, 32, 64, 256)
 
 
-def all_chunkers(page, budget):
+def all_chunkers(page: Page, budget: int) -> dict[str, list[Chunk]]:
     return {name: chunk_page(name, page, TOK, budget, Counter()) for name in settings.CHUNKERS}
 
 
 @pytest.mark.parametrize("budget", BUDGETS)
-def test_every_chunk_respects_the_budget(budget):
+def test_every_chunk_respects_the_budget(budget: int) -> None:
     page = sample_page()
     for name, chunks in all_chunkers(page, budget).items():
         assert chunks, name
@@ -36,15 +37,15 @@ def test_every_chunk_respects_the_budget(budget):
 
 
 @pytest.mark.parametrize("budget", BUDGETS)
-def test_every_unit_lands_in_some_chunk(budget):
+def test_every_unit_lands_in_some_chunk(budget: int) -> None:
     page = sample_page()
     for name, chunks in all_chunkers(page, budget).items():
-        part = set().union(*(c.part for c in chunks))
+        part: set[str] = set().union(*(c.part for c in chunks))
         assert part == {u.uid for u in page.units()}, name
 
 
 @pytest.mark.parametrize("budget", BUDGETS)
-def test_full_units_are_really_in_the_chunk_text(budget):
+def test_full_units_are_really_in_the_chunk_text(budget: int) -> None:
     page = sample_page()
     texts = {u.uid: u.text for u in page.units()}
     for name, chunks in all_chunkers(page, budget).items():
@@ -55,15 +56,15 @@ def test_full_units_are_really_in_the_chunk_text(budget):
 
 
 @pytest.mark.parametrize("budget", (20, 32, 64))
-def test_recursive_and_structure_keep_every_unit_that_fits_whole(budget):
+def test_recursive_and_structure_keep_every_unit_that_fits_whole(budget: int) -> None:
     page = sample_page()
     fitting = {u.uid for u in page.units() if TOK.count(u.text) <= budget}
     for name in ("recursive", "structure", "structure+context"):
-        full = set().union(*(c.full for c in chunk_page(name, page, TOK, budget)))
+        full: set[str] = set().union(*(c.full for c in chunk_page(name, page, TOK, budget)))
         assert fitting <= full, name
 
 
-def test_fixed_windows_have_the_budget_and_the_overlap():
+def test_fixed_windows_have_the_budget_and_the_overlap() -> None:
     text = words("w", 50)
     windows = token_windows(text, 0, len(text), TOK, budget=20, overlap=5)
     pieces = [text[s:e].split() for s, e in windows]
@@ -75,21 +76,21 @@ def test_fixed_windows_have_the_budget_and_the_overlap():
         token_windows(text, 0, len(text), TOK, budget=10, overlap=10)
 
 
-def test_fixed_size_cuts_through_table_rows():
+def test_fixed_size_cuts_through_table_rows() -> None:
     page = sample_page(pre=(10,), rows=10, post=(3,))
     chunks = fixed_size(page, TOK, 16, 2)
     cut_rows = {uid for c in chunks for uid in c.part - c.full if uid.startswith("table_")}
     assert cut_rows  # blind to structure: some row is split between two windows
 
 
-def test_split_at_keeps_separators_and_tiles_the_text():
+def test_split_at_keeps_separators_and_tiles_the_text() -> None:
     text = "a b\n\nc\n\nd"
     pieces = split_at(text, 0, len(text), "\n\n")
     assert [text[s:e] for s, e in pieces] == ["a b\n\n", "c\n\n", "d"]
     assert pieces[0][0] == 0 and pieces[-1][1] == len(text)
 
 
-def test_merge_carries_the_overlap_like_langchain():
+def test_merge_carries_the_overlap_like_langchain() -> None:
     lines = ["one two three", "four five", "six seven eight", "nine"]
     text = "\n".join(lines)
     pieces = split_at(text, 0, len(text), "\n")
@@ -98,14 +99,14 @@ def test_merge_carries_the_overlap_like_langchain():
     assert merged == ["one two three\nfour five", "four five\nsix seven eight\nnine"]
 
 
-def test_recursive_falls_back_to_words_for_a_long_sentence():
+def test_recursive_falls_back_to_words_for_a_long_sentence() -> None:
     page = page_from_finqa("P", [words("x", 30) + " ."], [], [])
     chunks = recursive(page, TOK, 10, 0)
     assert all(c.tokens <= 10 for c in chunks)
     assert " ".join(c.text for c in chunks).split() == (words("x", 30) + " .").split()
 
 
-def test_recursive_does_not_repeat_the_header_when_it_splits_a_table():
+def test_recursive_does_not_repeat_the_header_when_it_splits_a_table() -> None:
     page = sample_page(pre=(3,), rows=12, post=(3,))
     chunks = recursive(page, TOK, 24, 3)
     table_parts = [c for c in chunks if any(u.startswith("table_") for u in c.part)]
@@ -113,7 +114,7 @@ def test_recursive_does_not_repeat_the_header_when_it_splits_a_table():
     assert sum(HEADER_ID in c.full for c in table_parts) == 1
 
 
-def test_structure_keeps_a_fitting_table_whole_in_its_own_chunk():
+def test_structure_keeps_a_fitting_table_whole_in_its_own_chunk() -> None:
     page = sample_page(rows=4)
     chunks = structure_aware(page, TOK, 64, 8)
     table_ids = {u.uid for u in page.table}
@@ -123,10 +124,11 @@ def test_structure_keeps_a_fitting_table_whole_in_its_own_chunk():
 
 
 @pytest.mark.parametrize("budget", (32, 40, 48, 64))
-def test_structure_never_splits_a_row_and_repeats_the_header(budget):
+def test_structure_never_splits_a_row_and_repeats_the_header(budget: int) -> None:
     # With WordTokenizer the header and separator line of the sample table cost 20 tokens, a row 7.
     page = sample_page(rows=15)
-    stats = Counter()
+    assert page.header is not None
+    stats: Counter[str] = Counter()
     pieces = table_chunks(page, TOK, budget, context=False, stats=stats)
     assert stats["tables_split"] == 1
     head = page.header.text + "\n" + separator_line(page) + "\n"
@@ -138,8 +140,9 @@ def test_structure_never_splits_a_row_and_repeats_the_header(budget):
     assert rows_seen == [u.uid for u in page.rows]  # every row exactly once, in order
 
 
-def test_structure_context_sentence_goes_in_front_of_every_table_piece():
+def test_structure_context_sentence_goes_in_front_of_every_table_piece() -> None:
     page = sample_page(pre=(5, 6), rows=15)
+    assert page.header is not None
     pieces = table_chunks(page, TOK, 48, context=True)
     sentence = page.pre[-1]
     assert len(pieces) > 1
@@ -147,19 +150,23 @@ def test_structure_context_sentence_goes_in_front_of_every_table_piece():
     assert all(sentence.uid in p.full for p in pieces)
 
 
-def test_a_long_context_sentence_is_cut_and_counts_only_in_part():
+def test_a_long_context_sentence_is_cut_and_counts_only_in_part() -> None:
     page = sample_page(pre=(30,), rows=3)
-    unit, text, whole = context_line(page, TOK, 8)
+    ctx_8 = context_line(page, TOK, 8)
+    assert ctx_8 is not None
+    unit, text, whole = ctx_8
     assert not whole and TOK.count(text) <= 8 and unit.text.startswith(text)
     pieces = table_chunks(page, TOK, 64, context=True)  # the context may take 64 // 4 = 16 tokens
+    ctx_16 = context_line(page, TOK, 16)
+    assert ctx_16 is not None
     assert all(unit.uid in p.part and unit.uid not in p.full for p in pieces)
-    assert all(p.text.startswith(context_line(page, TOK, 16)[1] + "\n|") for p in pieces)
+    assert all(p.text.startswith(ctx_16[1] + "\n|") for p in pieces)
 
 
-def test_rows_too_long_for_their_header_are_grouped_without_it_and_the_header_kept_apart():
+def test_rows_too_long_for_their_header_are_grouped_without_it_and_the_header_kept_apart() -> None:
     # Header and separator: 5 + 9 = 14 tokens; each row 5. At budget 17 no row fits with the header.
     page = page_from_finqa("P", ["intro ."], [["h1", "h2"], ["a", "1"], ["b", "2"], ["c", "3"]], [])
-    stats = Counter()
+    stats: Counter[str] = Counter()
     pieces = table_chunks(page, TOK, 17, stats=stats)
     assert stats["rows_without_header"] == 3 and stats["tables_with_rows_without_header"] == 1
     assert stats["header_alone"] == 1 and stats["rows_cut"] == 0
@@ -167,9 +174,9 @@ def test_rows_too_long_for_their_header_are_grouped_without_it_and_the_header_ke
     assert all(p.part == p.full and p.tokens <= 17 for p in pieces)
 
 
-def test_a_row_longer_than_the_budget_is_cut_and_counted():
+def test_a_row_longer_than_the_budget_is_cut_and_counted() -> None:
     page = page_from_finqa("P", ["intro ."], [["h1", "h2"], ["r", words("v", 12)], ["s", "1"]], [])
-    stats = Counter()
+    stats: Counter[str] = Counter()
     pieces = table_chunks(page, TOK, 8, stats=stats)
     assert stats["rows_cut"] == 1 and stats["header_cut"] == 1
     assert all(p.tokens <= 8 for p in pieces)
@@ -177,17 +184,17 @@ def test_a_row_longer_than_the_budget_is_cut_and_counted():
     assert "table_1" not in set().union(*(p.full for p in pieces))
 
 
-def test_text_sections_are_split_like_the_recursive_splitter():
+def test_text_sections_are_split_like_the_recursive_splitter() -> None:
     page = page_from_finqa("P", [words("a", 5) + " .", words("b", 5) + " .", words("c", 5) + " ."], [], [])
     assert [c.text for c in structure_aware(page, TOK, 14, 0)] == [c.text for c in recursive(page, TOK, 14, 0)]
 
 
-def test_unknown_chunker_is_refused():
+def test_unknown_chunker_is_refused() -> None:
     with pytest.raises(ValueError):
         chunk_page("semantic", sample_page(), TOK, 64)
 
 
-def test_with_the_real_tokenizer_if_it_is_cached():
+def test_with_the_real_tokenizer_if_it_is_cached() -> None:
     from tachunk.fetch import load_tokenizer
     from tachunk.tokens import HuggingFaceTokenizer
 

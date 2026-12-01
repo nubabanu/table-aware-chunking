@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 
-# ---------------------------------------------------------------------------
 # Data: FinQA (Chen et al., EMNLP 2021), MIT licence, read at a fixed commit.
 # Every file is checked against its SHA-256 before it is used.
 FINQA_REPO = "https://github.com/czyssrs/FinQA"
@@ -26,8 +25,6 @@ SMOKE_DIR = "output-smoke"
 PRIMARY_SPLIT = "test"
 
 
-# ---------------------------------------------------------------------------
-# Embedding model.
 @dataclass(frozen=True)
 class Embedder:
     key: str
@@ -46,18 +43,10 @@ EMBEDDERS = [
         query_prefix="query: ",
         passage_prefix="passage: ",
     ),
-    Embedder(
-        "e5-base",
-        "intfloat/multilingual-e5-base",
-        "d128750597153bb5987e10b1c3493a34e5a4502a",
-        query_prefix="query: ",
-        passage_prefix="passage: ",
-    ),
 ]
 DEFAULT_EMBEDDER = "e5-small"
 
-# ---------------------------------------------------------------------------
-# Chunking. The budget counts tokens of the embedding model's own tokenizer,
+# The budget counts tokens of the embedding model's own tokenizer,
 # without special tokens and without the "passage: " prefix.
 BUDGETS = (256, 128)
 OVERLAP_SHARE = 8  # overlap = budget // 8 tokens (32 at 256, 16 at 128) for the fixed and recursive splitters
@@ -81,10 +70,7 @@ COMPARISONS = (
 # recursive splitter directly.
 EXTRA_COMPARISONS = (("structure+context", "recursive"),)
 COMPARISON_METRICS = ("recall@5", "intact@5", "ndcg@10")
-PRIMARY_METRIC = "recall@5"
 
-# ---------------------------------------------------------------------------
-# Retrieval and statistics.
 KS = (1, 3, 5, 10)
 SEED = 42
 ENCODE_BATCH_SIZE = 32

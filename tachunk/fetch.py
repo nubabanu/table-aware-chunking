@@ -3,6 +3,7 @@
 import hashlib
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 from tachunk import settings
 
@@ -40,7 +41,7 @@ def fetch_split(split: str, cache: Path) -> Path:
     return fetch_file(path_in_repo, sha256, cache)
 
 
-def load_model(key: str):
+def load_model(key: str) -> Any:
     """The embedding model at its pinned revision: from the local Hugging Face cache if it is there, else downloaded."""
     from sentence_transformers import SentenceTransformer
 
@@ -55,7 +56,7 @@ def load_model(key: str):
     return model
 
 
-def load_tokenizer(key: str):
+def load_tokenizer(key: str) -> Any:
     """Only the tokenizer of the embedding model (for chunking without encoding)."""
     from transformers import AutoTokenizer
 

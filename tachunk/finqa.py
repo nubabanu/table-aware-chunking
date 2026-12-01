@@ -12,9 +12,10 @@ import json
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from tachunk import settings
-from tachunk.document import Page, Unit, page_from_finqa
+from tachunk.document import Page, page_from_finqa
 from tachunk.fetch import fetch_split
 
 TABLE, TEXT, MIXED = "table", "text", "mixed"
@@ -39,12 +40,12 @@ def evidence_kind(gold: tuple[str, ...]) -> str:
     return MIXED
 
 
-def build(examples: dict[str, list[dict]]) -> tuple[list[Page], list[Question], dict]:
+def build(examples: dict[str, list[dict[str, Any]]]) -> tuple[list[Page], list[Question], dict[str, Any]]:
     """Pages (sorted by id) and questions (in split and file order) from the raw FinQA examples of each split."""
     pages: dict[str, Page] = {}
-    raw_pages: dict[str, tuple] = {}
+    raw_pages: dict[str, tuple[list[str], list[list[str]], list[str]]] = {}
     questions: list[Question] = []
-    counts: Counter = Counter()
+    counts: Counter[str] = Counter()
     for split, items in examples.items():
         for item in items:
             page_id = item["filename"]
@@ -83,12 +84,15 @@ def build(examples: dict[str, list[dict]]) -> tuple[list[Page], list[Question], 
     return [pages[p] for p in sorted(pages)], questions, summary
 
 
-def read_split(split: str, cache: Path) -> list[dict]:
+def read_split(split: str, cache: Path) -> list[dict[str, Any]]:
     with open(fetch_split(split, cache), encoding="utf-8") as handle:
-        return json.load(handle)
+        data: list[dict[str, Any]] = json.load(handle)
+        return data
 
 
-def load(cache: Path = Path(settings.CACHE_DIR), splits: tuple[str, ...] = settings.SPLITS):
+def load(
+    cache: Path = Path(settings.CACHE_DIR), splits: tuple[str, ...] = settings.SPLITS
+) -> tuple[list[Page], list[Question], dict[str, Any]]:
     """Download (once) and check the FinQA files, then build pages and questions."""
     return build({split: read_split(split, cache) for split in splits})
 
@@ -102,10 +106,10 @@ def smoke_subset(pages: list[Page], questions: list[Question]) -> tuple[list[Pag
     return [p for p in pages if p.page_id in keep], chosen
 
 
-def fingerprint(pages: list[Page], questions: list[Question]) -> dict:
+def fingerprint(pages: list[Page], questions: list[Question]) -> dict[str, str]:
     """SHA-256 of the derived pages and questions, so that a new run can show it used the same data."""
 
-    def digest(rows) -> str:
+    def digest(rows: list[dict[str, Any]]) -> str:
         blob = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(blob).hexdigest()
 
@@ -113,8 +117,3 @@ def fingerprint(pages: list[Page], questions: list[Question]) -> dict:
         "pages_sha256": digest([asdict(p) for p in pages]),
         "questions_sha256": digest([asdict(q) for q in questions]),
     }
-
-
-def unit_text(page: Page, uid: str) -> str:
-    unit: Unit = next(u for u in page.units() if u.uid == uid)
-    return unit.text

@@ -11,6 +11,9 @@ pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-dev.txt
 pip install pre-commit==4.7.0 && pre-commit install  # hooks run before every commit
 pytest -q
+mypy
+vulture
+PYTHONPATH=. lint-imports
 coverage run -m pytest -q && coverage report         # with coverage, as in CI
 python -m tachunk smoke                              # 8 questions against 32 pages
 pre-commit run --all-files                           # every hook, as CI runs them

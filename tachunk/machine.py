@@ -4,6 +4,7 @@ import platform
 import sys
 import time
 from importlib import metadata
+from typing import Any, Self
 
 import psutil
 
@@ -27,7 +28,7 @@ def cpu_name() -> str:
 
 
 def versions() -> dict[str, str | None]:
-    found = {}
+    found: dict[str, str | None] = {}
     for package in PACKAGES:
         try:
             found[package] = metadata.version(package)
@@ -36,7 +37,7 @@ def versions() -> dict[str, str | None]:
     return found
 
 
-def describe() -> dict:
+def describe() -> dict[str, Any]:
     import torch
 
     return {
@@ -46,7 +47,7 @@ def describe() -> dict:
         "ram_gb": round(psutil.virtual_memory().total / 1e9, 1),
         "os": platform.platform(),
         "python": platform.python_version(),
-        "torch_threads": torch.get_num_threads(),
+        "torch_threads": int(torch.get_num_threads()),
         "gpu": False,
         "packages": versions(),
     }
@@ -60,10 +61,11 @@ def cpu_busy_percent(seconds: float = 2.0) -> float:
 class Timer:
     """with Timer() as t: ...; then t.seconds"""
 
-    def __enter__(self):
+    seconds: float
+
+    def __enter__(self) -> Self:
         self._start = time.perf_counter()
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *_exc: object) -> None:
         self.seconds = time.perf_counter() - self._start
-        return False

@@ -12,35 +12,43 @@ every question is its own cluster.
 
 import itertools
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
+
+Values = Sequence[float] | npt.NDArray[np.floating[Any]]
+Clusters = Sequence[str] | npt.NDArray[Any]
 
 
 def cluster_totals(
-    a: Sequence[float], b: Sequence[float], clusters: Sequence[str] | None = None
-) -> tuple[np.ndarray, np.ndarray]:
+    a: Values, b: Values, clusters: Clusters | None = None
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Per cluster: the sum of the differences A - B and the number of questions."""
-    a = np.asarray(a, dtype=float)
-    b = np.asarray(b, dtype=float)
-    if a.ndim != 1 or a.shape != b.shape or a.size == 0:
+    arr_a = np.asarray(a, dtype=np.float64)
+    arr_b = np.asarray(b, dtype=np.float64)
+    if arr_a.ndim != 1 or arr_a.shape != arr_b.shape or arr_a.size == 0:
         raise ValueError("a and b must be two lists of the same, non-zero length")
-    difference = a - b
+    difference = arr_a - arr_b
     if clusters is None:
         return difference, np.ones_like(difference)
-    if len(clusters) != a.size:
+    if len(clusters) != arr_a.size:
         raise ValueError("there must be one cluster label per question")
     _, label = np.unique(np.asarray(clusters), return_inverse=True)
-    return np.bincount(label, weights=difference), np.bincount(label).astype(float)
+    return (
+        np.bincount(label, weights=difference).astype(np.float64),
+        np.bincount(label).astype(np.float64),
+    )
 
 
 def bootstrap_interval(
-    a: Sequence[float],
-    b: Sequence[float],
-    clusters: Sequence[str] | None = None,
+    a: Values,
+    b: Values,
+    clusters: Clusters | None = None,
     samples: int = 10_000,
     seed: int = 42,
     level: float = 0.95,
-) -> dict:
+) -> dict[str, Any]:
     """Mean difference A - B over all questions and its percentile bootstrap interval.
 
     Each bootstrap sample draws as many clusters as there are, with
@@ -62,9 +70,9 @@ def bootstrap_interval(
 
 
 def sign_flip_p(
-    a: Sequence[float],
-    b: Sequence[float],
-    clusters: Sequence[str] | None = None,
+    a: Values,
+    b: Values,
+    clusters: Clusters | None = None,
     samples: int = 10_000,
     seed: int = 42,
 ) -> float:

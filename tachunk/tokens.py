@@ -8,7 +8,7 @@ enough to count by hand.
 
 import re
 from functools import lru_cache
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class Tokenizer(Protocol):
@@ -32,15 +32,18 @@ class WordTokenizer:
 class HuggingFaceTokenizer:
     """A fast Hugging Face tokenizer, without special tokens. Counts are cached, because chunkers ask often."""
 
-    def __init__(self, tokenizer):
+    def __init__(self, tokenizer: Any) -> None:
         if not tokenizer.is_fast:
             raise ValueError("character offsets need a fast tokenizer")
         self._tokenizer = tokenizer
-        self.count = lru_cache(maxsize=200_000)(self._count)
+        self._cached_count = lru_cache(maxsize=200_000)(self._count)
 
     def _count(self, text: str) -> int:
         return len(self._tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])
 
+    def count(self, text: str) -> int:
+        return self._cached_count(text)
+
     def offsets(self, text: str) -> list[tuple[int, int]]:
         encoded = self._tokenizer(text, add_special_tokens=False, return_offsets_mapping=True, verbose=False)
-        return [tuple(span) for span in encoded["offset_mapping"]]
+        return [(int(span[0]), int(span[1])) for span in encoded["offset_mapping"]]
