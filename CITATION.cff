@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use table-aware-chunking or its retrieval benchmarks, please cite it as below."
+type: software
+title: "table-aware-chunking: structure-preserving RAG chunking evaluated on 1,147 FinQA questions"
+abstract: >-
+  Compares structure-preserving table-aware document chunking against fixed-token windows and
+  recursive splitters across all 1,147 FinQA test questions (+9.3 recall@5 points at 256 tokens and
+  +11.7 at 128 tokens against fixed windows).
+authors:
+  - family-names: Karadavut
+    given-names: Zuhal
+    alias: zuhalsicim
+    orcid: "https://orcid.org/0009-0008-0228-3282"
+repository-code: "https://github.com/zuhalsicim/table-aware-chunking"
+url: "https://zuhalsicimkaradavut.com/projects/table-aware-chunking/"
+license: MIT
+keywords:
+  - rag
+  - chunking
+  - information-retrieval
+  - finqa
+  - llm-evaluation

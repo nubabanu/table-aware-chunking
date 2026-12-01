@@ -2,6 +2,8 @@
 
 [![ci](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml)
 
+**Project page & proof:** [zuhalsicimkaradavut.com/projects/table-aware-chunking](https://zuhalsicimkaradavut.com/projects/table-aware-chunking/) · **Author:** [Zuhal Karadavut (Zuhal Sicim · @zuhalsicim)](https://zuhalsicimkaradavut.com)
+
 Does a chunker that keeps tables whole find the evidence for a question more often than one that cuts by length? Against fixed token windows, yes: +9.3 points recall@5 at 256 tokens (95 % interval +5.7 to +13.0) and +11.7 at 128 tokens (+8.1 to +15.3), on all 1,147 FinQA test questions. Against a recursive splitter it depends on the size: no measurable gain at 256 tokens (+1.2, interval -0.6 to +3.1), +3.3 at 128 tokens (+1.6 to +5.0). Every figure comes from [results/comparisons.json](results/comparisons.json) and the files in [results/e5-small/](results/e5-small/).
 
 To reproduce: `python -m tachunk all` on a CPU with Python 3.12 and about 3 GB of free disk (setup under [How to reproduce](#how-to-reproduce)).
