@@ -1,8 +1,16 @@
 # Table-aware chunking: does keeping tables whole help retrieval?
 
+[![PyPI](https://img.shields.io/pypi/v/table-aware-chunking.svg)](https://pypi.org/project/table-aware-chunking/)
+[![Python 3.12+](https://img.shields.io/pypi/pyversions/table-aware-chunking.svg)](https://pypi.org/project/table-aware-chunking/)
 [![ci](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Project page & proof:** [zuhalsicimkaradavut.com/projects/table-aware-chunking](https://zuhalsicimkaradavut.com/projects/table-aware-chunking/) · **Author:** [Zuhal Karadavut (Zuhal Sicim · @zuhalsicim)](https://zuhalsicimkaradavut.com)
+**PyPI:** [pypi.org/project/table-aware-chunking](https://pypi.org/project/table-aware-chunking/) · **Project page & proof:** [zuhalsicimkaradavut.com/projects/table-aware-chunking](https://zuhalsicimkaradavut.com/projects/table-aware-chunking/) · **Author:** [Zuhal Karadavut (Zuhal Sicim · @zuhalsicim)](https://zuhalsicimkaradavut.com)
+
+```bash
+pip install table-aware-chunking            # zero-dependency structure-aware chunker
+pip install "table-aware-chunking[benchmark]"  # full FinQA retrieval benchmark
+```
 
 Does a chunker that keeps tables whole find the evidence for a question more often than one that cuts by length? Against fixed token windows, yes: +9.3 points recall@5 at 256 tokens (95 % interval +5.7 to +13.0) and +11.7 at 128 tokens (+8.1 to +15.3), on all 1,147 FinQA test questions. Against a recursive splitter it depends on the size: no measurable gain at 256 tokens (+1.2, interval -0.6 to +3.1), +3.3 at 128 tokens (+1.6 to +5.0). Every figure comes from [results/comparisons.json](results/comparisons.json) and the files in [results/e5-small/](results/e5-small/).
 

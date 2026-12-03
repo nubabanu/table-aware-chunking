@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "table-aware-chunking"
-version = "1.0.0"
+version = "1.0.1"
 description = "Structure-preserving table-aware RAG chunker and paired FinQA retrieval benchmark."
 readme = "README.md"
 requires-python = ">=3.12"
