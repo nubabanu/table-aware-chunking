@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """A FinQA page as evidence units, and the one way every chunker renders it.
 
 A page has text before the table, one table and text after it. FinQA names

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Paired comparisons of two chunkers on the same questions.
 
 Both functions take one value per question for chunker A and for chunker B,

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """A hand-made page whose token counts are easy to follow with WordTokenizer (one token per word or mark)."""
 
 from tachunk.document import Page, page_from_finqa

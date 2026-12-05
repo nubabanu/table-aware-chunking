@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Print the README tables from the result files. No figure in the README is typed in by hand.
 
 python -m tachunk report [--out results] [--embedder e5-small]

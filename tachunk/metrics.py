@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Retrieval metrics for one question, computed on the ranked chunks.
 
 A ranked chunk only needs `page_id`, `full` and `part` (see chunkers.Chunk).

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """The paired comparisons, written to comparisons.json.
 
 settings.COMPARISONS were decided before the run; settings.EXTRA_COMPARISONS

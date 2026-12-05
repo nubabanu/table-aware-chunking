@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Every fixed choice of the benchmark, in one place. Nothing here was tuned on the results."""
 
 from dataclasses import dataclass

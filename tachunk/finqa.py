@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Pages and questions from FinQA.
 
 Every FinQA example is one question about one page of an annual report.

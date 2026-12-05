@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Chunk every page, embed the chunks, search with every question, and score the result. One file per configuration.
 
 A configuration is one chunker at one budget. All configurations of a run

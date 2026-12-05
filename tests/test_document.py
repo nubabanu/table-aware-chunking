@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 from tachunk.document import HEADER, ROW, TEXT, markdown_row, page_from_finqa, render, separator_line
 
 

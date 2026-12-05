@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Token counting for the size budget.
 
 Chunkers only need two things from a tokenizer: how many tokens a text has,

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zuhal Karadavut
+
 """Three ways to cut a page into chunks of at most `budget` tokens.
 
 - fixed_size: windows of `budget` tokens over the rendered page, each window
