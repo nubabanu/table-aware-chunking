@@ -316,6 +316,7 @@ def chunks_for_groups(
     loose: list[Unit] = []  # rows that do not fit with the header, grouped without it
     held: list[Unit] = []  # rows that fit with the header once the separator line is left off
     held_context: Context | None = None
+    rows_without_header_before = stats["rows_without_header"]
     for rows in groups:
         piece = table_piece(page, rows, tok, ctx)
         if piece.tokens > budget and ctx is not None:
@@ -344,8 +345,9 @@ def chunks_for_groups(
         loose.extend(rows)
     append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
     if loose:
-        stats["tables_with_rows_without_header"] += 1
         append_rows_without_header(page, loose, tok, budget, chunks, stats)
+    if stats["rows_without_header"] > rows_without_header_before:
+        stats["tables_with_rows_without_header"] += 1
     return chunks
 
 
@@ -383,9 +385,9 @@ def table_chunks(
     ctx = context_line(page, tok, budget // settings.CONTEXT_SHARE) if context else None
     groups = group_rows(page, tok, budget, ctx)
     stats["tables"] += 1
-    stats["tables_split"] += len(groups) > 1
     chunks = chunks_for_groups(page, groups, tok, budget, ctx, stats)
     add_header_if_missing(page, chunks, tok, budget, stats)
+    stats["tables_split"] += len(chunks) > 1
     return chunks
 
 
