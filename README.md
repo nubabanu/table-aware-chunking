@@ -33,6 +33,9 @@ This repository measures whether a structure-aware chunker, which keeps every ta
 
 ## Kurzfassung
 
+<details>
+<summary>Deutsche Zusammenfassung anzeigen</summary>
+
 - **Frage:** Findet eine Suche die Belege für eine Frage öfter, wenn beim Zerlegen der Dokumente (Chunking) Tabellen ganz bleiben? Verglichen wurden feste Token-Fenster, ein rekursiver Splitter (wie LangChains `RecursiveCharacterTextSplitter`) und ein strukturbewusster Chunker, bei gleicher Größe (256 und 128 Tokens) und gleichem Embedding-Modell (multilingual-e5-small).
 - **Daten:** FinQA (MIT-Lizenz), 2789 Seiten aus Finanzberichten mit je einer Tabelle als Suchraum, 1147 Testfragen mit annotierten Belegen (Tabellenzeilen und Sätze). Die 7134 Fragen aus Train und Dev dienen als Wiederholung.
 - **Gegen feste Fenster gewinnt der strukturbewusste Chunker klar:** +9,3 Punkte Evidence Recall@5 bei 256 Tokens (95-%-Intervall +5,7 bis +13,0) und +11,7 bei 128 Tokens (+8,1 bis +15,3). Alle Belege in einem einzigen Chunk („intact@5“) findet er rund 16 Punkte öfter. Die Wiederholung bestätigt beides, bei 256 Tokens mit kleinerem Abstand (+4,3).
@@ -40,6 +43,8 @@ This repository measures whether a structure-aware chunker, which keeps every ta
 - **Ein Satz Kontext vor jedem Tabellenstück hilft bei 256 Tokens zusätzlich:** +3,1 Punkte (+0,0 bis +6,1, knapp gesichert), in der Wiederholung +7,0 (+5,7 bis +8,4). Bei 128 Tokens nimmt der Satz den Zeilen Platz weg; der Gewinn ist im Test nicht gesichert (+1,0).
 - **Preis der Trennung:** Braucht eine Frage Text und Tabelle zusammen, liegt beim strukturbewussten Chunker nie alles in einem Chunk (intact@5 = 0). Der Recall ist dabei nicht messbar schlechter.
 - **Grenzen:** eine Domäne (Finanzberichte), ein kleines Embedding-Modell, nur Englisch, nur Retrieval, keine Antworten eines Sprachmodells.
+
+</details>
 
 ## Results
 
@@ -317,6 +322,9 @@ These are conclusions from one data set and one small embedding model; see Limit
 
 ## Method
 
+<details>
+<summary>Expand benchmark methodology (data, chunkers, retrieval, metrics, statistics)</summary>
+
 ### Data
 
 [FinQA](https://github.com/czyssrs/FinQA) (Chen et al., EMNLP 2021), read at commit `0f16e28`, MIT licence.
@@ -377,6 +385,8 @@ Every comparison pairs the two chunkers question by question (`tachunk/stats.py`
 - **Resolved** means the clustered interval excludes 0 and p < 0.05. Where a difference is not resolved, these data cannot say which chunker is better.
 - There are many comparisons and no correction for multiple testing; a single p near 0.05 should be read with that in mind.
 
+</details>
+
 ## Limits
 
 - **One domain, one data set.** FinQA pages are pages of financial reports with exactly one table each, already extracted into clean rows. Real documents have several tables per page, tables across pages, merged cells, headers of several rows, and extraction errors. FinQA flattens every header to one row.
@@ -410,6 +420,9 @@ CI (`.github/workflows/ci.yml`) runs lint, the unit tests and `python -m tachunk
 
 ## Files
 
+<details>
+<summary>Expand repository file map</summary>
+
 | File | What it does |
 |---|---|
 | `tachunk/settings.py` | Every fixed choice: data commit and checksums, model and revision, budgets, overlap, the planned comparisons, seeds. |
@@ -427,6 +440,12 @@ CI (`.github/workflows/ci.yml`) runs lint, the unit tests and `python -m tachunk
 | `tachunk/__main__.py` | The command line: `fetch`, `run`, `compare`, `report`, `all`, `smoke`. |
 | `results/` | One JSON file per configuration with per-question values (`results/questions.json` gives their order), `comparisons.json`, `manifest.json`. |
 | `tests/` | Unit tests for rendering, every chunker, the metrics, the statistics and the run helpers. |
+
+</details>
+
+## Current focus
+
+My recent work focuses on numerical reliability for scientific machine learning ([`sciml-precision-audit`](https://github.com/zuhalsicim/sciml-precision-audit)) and formal SQL verification in Lean 4 ([`sql-rewrite-scorecard`](https://github.com/zuhalsicim/sql-rewrite-scorecard)). Full write-ups are at [zuhalsicimkaradavut.com](https://zuhalsicimkaradavut.com).
 
 ## Sources and licences
 
