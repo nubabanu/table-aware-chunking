@@ -228,17 +228,36 @@ def cut_unit(page_id: str, unit: Unit, tok: Tokenizer, budget: int) -> list[Chun
 Context = tuple[Unit, str, bool]
 
 
-def group_rows(page: Page, tok: Tokenizer, budget: int, ctx: Context | None) -> list[list[Unit]]:
-    """Greedy groups of whole rows that fit with the header and the separator line."""
+def _row_groups(
+    page: Page,
+    rows: tuple[Unit, ...] | list[Unit],
+    tok: Tokenizer,
+    budget: int,
+    context: Context | None,
+    *,
+    header: bool = True,
+    separator: bool = True,
+) -> list[list[Unit]]:
+    """One greedy pass over `rows`. A row starts a new group only when the current one would exceed `budget`."""
     groups: list[list[Unit]] = []
     current: list[Unit] = []
-    for row in page.rows:
-        if current and table_piece(page, [*current, row], tok, ctx).tokens > budget:
+    for row in rows:
+        if (
+            current
+            and table_piece(page, [*current, row], tok, context, header=header, separator=separator).tokens > budget
+        ):
             groups.append(current)
             current = []
         current.append(row)
-    groups.append(current)  # also the header-only table, with no rows
+    if current:
+        groups.append(current)
     return groups
+
+
+def group_rows(page: Page, tok: Tokenizer, budget: int, ctx: Context | None) -> list[list[Unit]]:
+    """Greedy groups of whole rows that fit with the header and the separator line."""
+    # A table with no body rows is still one (empty) group, so the header can be emitted.
+    return _row_groups(page, page.rows, tok, budget, ctx) or [[]]
 
 
 def _pack_rows(
@@ -253,18 +272,10 @@ def _pack_rows(
     separator: bool = True,
 ) -> int:
     """Append budget-sized groups of `rows`. Return how many chunks were appended."""
-    group: list[Unit] = []
-    pieces = 0
-    for row in rows:
-        if group and table_piece(page, [*group, row], tok, context, header=header, separator=separator).tokens > budget:
-            chunks.append(table_piece(page, group, tok, context, header=header, separator=separator))
-            pieces += 1
-            group = []
-        group.append(row)
-    if group:
+    groups = _row_groups(page, rows, tok, budget, context, header=header, separator=separator)
+    for group in groups:
         chunks.append(table_piece(page, group, tok, context, header=header, separator=separator))
-        pieces += 1
-    return pieces
+    return len(groups)
 
 
 def append_rows_without_header(
