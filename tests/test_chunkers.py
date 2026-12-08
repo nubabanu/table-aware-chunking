@@ -166,15 +166,66 @@ def test_a_long_context_sentence_is_cut_and_counts_only_in_part() -> None:
     assert all(p.text.startswith(ctx_16[1] + "\n|") for p in pieces)
 
 
-def test_rows_too_long_for_their_header_are_grouped_without_it_and_the_header_kept_apart() -> None:
-    # Header and separator: 5 + 9 = 14 tokens; each row 5. At budget 17 no row fits with the header.
+def test_separator_line_is_left_off_so_the_header_stays_with_its_rows() -> None:
+    # Header 5, separator 9, row 5. At budget 17, header + separator + row is 19 and header + row is 10.
     page = page_from_finqa("P", ["intro ."], [["h1", "h2"], ["a", "1"], ["b", "2"], ["c", "3"]], [])
+    assert page.header is not None
+    sep = separator_line(page)
+    assert TOK.count(page.header.text) + TOK.count(sep) + TOK.count(page.rows[0].text) > 17
+    assert TOK.count(page.header.text) + TOK.count(page.rows[0].text) <= 17
     stats: Counter[str] = Counter()
     pieces = table_chunks(page, TOK, 17, stats=stats)
-    assert stats["rows_without_header"] == 3 and stats["tables_with_rows_without_header"] == 1
-    assert stats["header_alone"] == 1 and stats["rows_cut"] == 0
-    assert [sorted(p.full) for p in pieces] == [["table_0"], ["table_1", "table_2", "table_3"]]
+    assert stats["rows_without_header"] == 0 and stats["header_alone"] == 0 and stats["rows_cut"] == 0
+    assert stats["separator_dropped"] == 2
+    assert [sorted(p.full) for p in pieces] == [["table_0", "table_1", "table_2"], ["table_0", "table_3"]]
+    assert all(p.text.startswith(page.header.text + "\n") and sep not in p.text for p in pieces)
     assert all(p.part == p.full and p.tokens <= 17 for p in pieces)
+    # The caption fits in the room the separator was using, so it stays on every piece too.
+    with_caption = table_chunks(page, TOK, 17, context=True)
+    assert all(p.text.startswith("intro .\n" + page.header.text + "\n") and sep not in p.text for p in with_caption)
+    assert all("text_0" in p.full and HEADER_ID in p.full and p.tokens <= 17 for p in with_caption)
+    # One token tighter, the caption no longer fits, and the header still does.
+    tight = table_chunks(page, TOK, 11, context=True)
+    assert tight
+    assert all(HEADER_ID in p.full and "text_0" not in p.full and sep not in p.text and p.tokens <= 11 for p in tight)
+
+
+def test_table_packed_into_one_piece_without_separator_is_not_counted_as_split() -> None:
+    # Header 5, separator 9, two 5-token rows. With separator each row needs its own group,
+    # but without the separator the header and both rows fit in 15 tokens (one piece at budget 17).
+    page = page_from_finqa("P", ["intro ."], [["h1", "h2"], ["a", "1"], ["b", "2"]], [])
+    stats: Counter[str] = Counter()
+    pieces = table_chunks(page, TOK, 17, stats=stats)
+    assert len(pieces) == 1
+    assert sorted(pieces[0].full) == ["table_0", "table_1", "table_2"]
+    assert stats["tables"] == 1 and stats["tables_split"] == 0 and stats["separator_dropped"] == 1
+
+
+def test_table_with_early_flushed_headerless_row_is_still_counted() -> None:
+    # Header 5, first row 12 (does not fit with header at budget 16), second row 5 (fits without separator).
+    page = page_from_finqa("P", ["intro ."], [["h1", "h2"], ["r", words("v", 8)], ["a", "1"]], [])
+    stats: Counter[str] = Counter()
+    pieces = table_chunks(page, TOK, 16, stats=stats)
+    assert stats["rows_without_header"] == 1
+    assert stats["tables_with_rows_without_header"] == 1
+    assert stats["separator_dropped"] == 1 and stats["header_alone"] == 0
+    assert [sorted(p.full) for p in pieces] == [["table_1"], ["table_0", "table_2"]]
+
+
+def test_rows_too_long_for_their_header_are_grouped_without_it_and_the_header_kept_apart() -> None:
+    # Header is 5 tokens and a row is 12, so at budget 16 they do not fit even with the separator left off.
+    page = page_from_finqa("P", ["intro ."], [["h1", "h2"], ["r", words("v", 8)], ["s", words("w", 8)]], [])
+    assert page.header is not None
+    assert TOK.count(page.header.text) + TOK.count(page.rows[0].text) > 16
+    assert TOK.count(page.rows[0].text) <= 16
+    assert TOK.count(page.header.text) + TOK.count(separator_line(page)) <= 16
+    stats: Counter[str] = Counter()
+    pieces = table_chunks(page, TOK, 16, stats=stats)
+    assert stats["rows_without_header"] == 2 and stats["tables_with_rows_without_header"] == 1
+    assert stats["header_alone"] == 1 and stats["rows_cut"] == 0 and stats["separator_dropped"] == 0
+    assert [sorted(p.full) for p in pieces] == [["table_0"], ["table_1"], ["table_2"]]
+    assert all(p.part == p.full and p.tokens <= 16 for p in pieces)
+    assert HEADER_ID not in pieces[1].full and HEADER_ID not in pieces[2].full
 
 
 def test_a_row_longer_than_the_budget_is_cut_and_counted() -> None:

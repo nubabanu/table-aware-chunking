@@ -12,8 +12,10 @@
 - structure_aware: the text before and after the table is split exactly as
   `recursive` splits it, but the table becomes chunks of its own: the whole
   table if it fits, otherwise groups of whole rows, each with the header row
-  and the Markdown separator line repeated. With `context=True` the sentence
-  right before the table is put in front of every table chunk as well.
+  and the Markdown separator line repeated. The separator line is left off a
+  piece when keeping it would put the header in a different chunk from a row
+  that fits without it. With `context=True` the sentence right before the
+  table is put in front of every table chunk as well.
 
 Every chunk records which evidence units it holds entirely (`full`) and
 which it holds at least in part (`part`), from exact character spans.
@@ -196,6 +198,7 @@ def table_piece(
     tok: Tokenizer,
     context: tuple[Unit, str, bool] | None,
     header: bool = True,
+    separator: bool = True,
 ) -> Chunk:
     lines: list[tuple[Unit | None, str]] = []
     if context is not None:
@@ -203,7 +206,11 @@ def table_piece(
         lines.append((unit if whole else None, text))
     if header:
         assert page.header is not None
-        lines += [(page.header, page.header.text), (None, separator_line(page))]
+        lines.append((page.header, page.header.text))
+        # The separator is Markdown syntax, not evidence. Callers leave it off when it is what
+        # would push the header into a chunk of its own.
+        if separator:
+            lines.append((None, separator_line(page)))
     lines += [(u, u.text) for u in rows]
     text, spans = compose([lines])
     full = frozenset(spans)
@@ -218,22 +225,11 @@ def cut_unit(page_id: str, unit: Unit, tok: Tokenizer, budget: int) -> list[Chun
     return [c for c in chunks if c is not None]
 
 
-def table_chunks(
-    page: Page, tok: Tokenizer, budget: int, context: bool = False, stats: Counter[str] | None = None
-) -> list[Chunk]:
-    """The table as one chunk if it fits; else groups of whole rows, filled in order, each with the header.
+Context = tuple[Unit, str, bool]
 
-    Rare cases, all counted in `stats` so that they show in the results:
-    - the context sentence does not fit with the header and one row: that piece goes without it;
-    - a row does not fit even with the header alone: such rows are grouped without the header, and the
-      header gets a chunk of its own if no other chunk holds it;
-    - a row is longer than the budget on its own: it is cut into token windows.
-    """
-    if not page.table:
-        return []
-    assert page.header is not None
-    stats = Counter() if stats is None else stats
-    ctx = context_line(page, tok, budget // settings.CONTEXT_SHARE) if context else None
+
+def group_rows(page: Page, tok: Tokenizer, budget: int, ctx: Context | None) -> list[list[Unit]]:
+    """Greedy groups of whole rows that fit with the header and the separator line."""
     groups: list[list[Unit]] = []
     current: list[Unit] = []
     for row in page.rows:
@@ -242,52 +238,156 @@ def table_chunks(
             current = []
         current.append(row)
     groups.append(current)  # also the header-only table, with no rows
-    stats["tables"] += 1
-    stats["tables_split"] += len(groups) > 1
+    return groups
 
-    chunks: list[Chunk] = []
-    loose: list[Unit] = []  # rows that do not fit with the header, grouped without it
 
-    def flush_loose() -> None:
-        group: list[Unit] = []
-        for row in loose:
-            if tok.count(row.text) > budget:
-                if group:
-                    chunks.append(table_piece(page, group, tok, None, header=False))
-                    group = []
-                stats["rows_cut"] += 1
-                chunks.extend(cut_unit(page.page_id, row, tok, budget))
-                continue
-            if group and table_piece(page, [*group, row], tok, None, header=False).tokens > budget:
+def append_rows_without_header(
+    page: Page, loose: list[Unit], tok: Tokenizer, budget: int, chunks: list[Chunk], stats: Counter[str]
+) -> None:
+    group: list[Unit] = []
+    for row in loose:
+        if tok.count(row.text) > budget:
+            if group:
                 chunks.append(table_piece(page, group, tok, None, header=False))
                 group = []
-            group.append(row)
-        if group:
+            stats["rows_cut"] += 1
+            chunks.extend(cut_unit(page.page_id, row, tok, budget))
+            continue
+        if group and table_piece(page, [*group, row], tok, None, header=False).tokens > budget:
             chunks.append(table_piece(page, group, tok, None, header=False))
-        stats["rows_without_header"] += len(loose)
-        loose.clear()
+            group = []
+        group.append(row)
+    if group:
+        chunks.append(table_piece(page, group, tok, None, header=False))
+    stats["rows_without_header"] += len(loose)
+    loose.clear()
 
+
+def append_rows_without_separator(
+    page: Page,
+    held: list[Unit],
+    held_context: Context | None,
+    ctx: Context | None,
+    tok: Tokenizer,
+    budget: int,
+    chunks: list[Chunk],
+    stats: Counter[str],
+) -> None:
+    """Pack rows that fit with the header only after the separator line is left off."""
+    if not held:
+        return
+    group: list[Unit] = []
+    pieces = 0
+    for row in held:
+        if group and table_piece(page, [*group, row], tok, held_context, separator=False).tokens > budget:
+            chunks.append(table_piece(page, group, tok, held_context, separator=False))
+            pieces += 1
+            group = []
+        group.append(row)
+    if group:
+        chunks.append(table_piece(page, group, tok, held_context, separator=False))
+        pieces += 1
+    stats["separator_dropped"] += pieces
+    if held_context is None and ctx is not None:
+        stats["context_dropped"] += pieces
+    held.clear()
+
+
+def header_without_separator(
+    page: Page, row: Unit, tok: Tokenizer, budget: int, ctx: Context | None
+) -> tuple[bool, Context | None]:
+    """The row fits with its header once the separator is left off, and which context sentence still fits."""
+    if ctx is not None and table_piece(page, [row], tok, ctx, separator=False).tokens <= budget:
+        return True, ctx
+    if table_piece(page, [row], tok, None, separator=False).tokens <= budget:
+        return True, None
+    return False, None
+
+
+def chunks_for_groups(
+    page: Page,
+    groups: list[list[Unit]],
+    tok: Tokenizer,
+    budget: int,
+    ctx: Context | None,
+    stats: Counter[str],
+) -> list[Chunk]:
+    chunks: list[Chunk] = []
+    loose: list[Unit] = []  # rows that do not fit with the header, grouped without it
+    held: list[Unit] = []  # rows that fit with the header once the separator line is left off
+    held_context: Context | None = None
+    rows_without_header_before = stats["rows_without_header"]
     for rows in groups:
         piece = table_piece(page, rows, tok, ctx)
         if piece.tokens > budget and ctx is not None:
             piece = table_piece(page, rows, tok, None)
             stats["context_dropped"] += piece.tokens <= budget
         if piece.tokens <= budget:
-            flush_loose()
+            append_rows_without_header(page, loose, tok, budget, chunks, stats)
+            append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
+            held_context = None
             chunks.append(piece)
-        else:  # only a group of one row can get here
-            loose.extend(rows)
+            continue
+        # Only a group of one row can get here. Leave the separator off before giving up on the header.
+        fits, row_context = (
+            header_without_separator(page, rows[0], tok, budget, ctx) if len(rows) == 1 else (False, None)
+        )
+        if fits:
+            append_rows_without_header(page, loose, tok, budget, chunks, stats)
+            if held and held_context != row_context:
+                append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
+                held_context = None
+            held_context = row_context
+            held.append(rows[0])
+            continue
+        append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
+        held_context = None
+        loose.extend(rows)
+    append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
     if loose:
+        append_rows_without_header(page, loose, tok, budget, chunks, stats)
+    if stats["rows_without_header"] > rows_without_header_before:
         stats["tables_with_rows_without_header"] += 1
-        flush_loose()
-    if not any(page.header.uid in c.full for c in chunks):
-        header = table_piece(page, [], tok, None)  # the header and the separator line
-        stats["header_alone"] += 1
-        if header.tokens <= budget:
-            chunks.insert(0, header)
-        else:
-            stats["header_cut"] += 1
-            chunks[:0] = cut_unit(page.page_id, page.header, tok, budget)
+    return chunks
+
+
+def add_header_if_missing(page: Page, chunks: list[Chunk], tok: Tokenizer, budget: int, stats: Counter[str]) -> None:
+    assert page.header is not None
+    if any(page.header.uid in chunk.full for chunk in chunks):
+        return
+    header = table_piece(page, [], tok, None)  # the header and the separator line
+    stats["header_alone"] += 1
+    if header.tokens <= budget:
+        chunks.insert(0, header)
+        return
+    stats["header_cut"] += 1
+    chunks[:0] = cut_unit(page.page_id, page.header, tok, budget)
+
+
+def table_chunks(
+    page: Page, tok: Tokenizer, budget: int, context: bool = False, stats: Counter[str] | None = None
+) -> list[Chunk]:
+    """The table as one chunk if it fits; else groups of whole rows, filled in order, each with the header.
+
+    Rare cases, all counted in `stats` so that they show in the results:
+    - the context sentence does not fit with the header and one row: that piece goes without it;
+    - the Markdown separator line is what keeps the header from fitting with a row: that piece leaves
+      the separator off (`separator_dropped`) so the header, and the context sentence if it still fits,
+      stay with the row;
+    - a row does not fit even with the header and no separator: such rows are grouped without the header,
+      and the header gets a chunk of its own if no other chunk holds it;
+    - a row is longer than the budget on its own: it is cut into token windows.
+    """
+    if not page.table:
+        return []
+    assert page.header is not None
+    stats = Counter() if stats is None else stats
+    ctx = context_line(page, tok, budget // settings.CONTEXT_SHARE) if context else None
+    groups = group_rows(page, tok, budget, ctx)
+    stats["tables"] += 1
+    chunks = chunks_for_groups(page, groups, tok, budget, ctx, stats)
+    add_header_if_missing(page, chunks, tok, budget, stats)
+    stats["tables_split"] += len(chunks) > 1
     return chunks
 
 

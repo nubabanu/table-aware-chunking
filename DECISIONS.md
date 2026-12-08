@@ -10,7 +10,11 @@ Every chunker receives the exact same rendered page (`tachunk/document.py`): one
 
 ### Repeated Markdown headers and a bounded pre-table context budget
 
-When a table exceeds `budget` tokens, `table_chunks` packs consecutive whole rows greedily and repeats both `page.header` and the Markdown separator line at the top of every piece so no row is separated from its column labels. In `structure+context`, the sentence immediately preceding the table is prepended to each table piece, capped at `budget // 4` tokens (`64` at `256`, `32` at `128`), and dropped on any piece where header + one row + context would exceed `budget`. Every fallback (`context_dropped`, `rows_without_header`, `rows_cut`, `header_alone`) is counted in `results/` rather than hidden. Rejected: splitting oversized rows silently or letting an unconstrained lead-in paragraph starve table rows of token budget at `128` tokens.
+When a table exceeds `budget` tokens, `table_chunks` packs consecutive whole rows greedily and repeats both `page.header` and the Markdown separator line at the top of every piece so no row is separated from its column labels. In `structure+context`, the sentence immediately preceding the table is prepended to each table piece, capped at `budget // 4` tokens (`64` at `256`, `32` at `128`), and dropped on any piece where header + one row + context would exceed `budget`. Every fallback (`context_dropped`, `rows_without_header`, `rows_cut`, `header_alone`, `separator_dropped`) is counted in `results/` rather than hidden. Rejected: splitting oversized rows silently or letting an unconstrained lead-in paragraph starve table rows of token budget at `128` tokens.
+
+### Leave off the separator line when it would separate the header
+
+The Markdown separator line carries no evidence unit. Counting it in the budget used to put the header in its own chunk, and drop the context sentence, even when the header and the row (and sometimes that sentence) fit without the line. `table_chunks` now leaves the separator off in that case and keeps packing whole rows under the header. The separator stays on every piece where it fits, because a piece that fits should remain ordinary Markdown. Rejected: always omitting the separator, and keeping the header in a chunk of its own whenever the separator did not fit. The published FinQA counts were not recomputed.
 
 ### Evidence-intact metric alongside evidence recall
 
