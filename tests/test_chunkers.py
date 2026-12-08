@@ -312,7 +312,7 @@ def test_with_the_real_tokenizer_if_it_is_cached() -> None:
 
     try:
         tok = HuggingFaceTokenizer(load_tokenizer(settings.DEFAULT_EMBEDDER))
-    except Exception:  # not in the local cache and no network: nothing to check here
+    except (OSError, ValueError):  # not in the local cache and no network: nothing to check here
         pytest.skip("the embedding model's tokenizer is not available")
     page = sample_page(pre=(40, 25), rows=20, post=(30,), columns=5)
     for budget in settings.BUDGETS:

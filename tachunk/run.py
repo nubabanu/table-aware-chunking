@@ -21,6 +21,7 @@ import numpy.typing as npt
 
 from tachunk import finqa, metrics, settings
 from tachunk.chunkers import Chunk, chunk_page
+from tachunk.compare import primary_replication
 from tachunk.document import Page
 from tachunk.fetch import load_model
 from tachunk.finqa import Question
@@ -127,15 +128,6 @@ def top_chunks(
         scores = query_vectors[start : start + settings.SEARCH_BATCH_SIZE] @ chunk_vectors.T
         rows.append(np.argsort(-scores, axis=1, kind="stable")[:, :depth])
     return np.concatenate(rows)
-
-
-def question_groups(questions: list[Question]) -> dict[str, list[int]]:
-    """The primary set (test split) and the replication set (all other splits), as positions in `questions`."""
-    groups = {
-        settings.PRIMARY_SPLIT: [i for i, q in enumerate(questions) if q.split == settings.PRIMARY_SPLIT],
-        "replication": [i for i, q in enumerate(questions) if q.split != settings.PRIMARY_SPLIT],
-    }
-    return {name: positions for name, positions in groups.items() if positions}
 
 
 def means(per_question: dict[str, list[float]], positions: list[int]) -> dict[str, float]:
@@ -252,7 +244,7 @@ def run(
     query_vectors, query_meta = cached_encode(
         model, [model_settings.query_prefix + q.text for q in questions], vectors_dir / f"queries{tag}.npy"
     )
-    groups = question_groups(questions)
+    groups = primary_replication([q.split for q in questions])
 
     for budget in budgets:
         for chunker in chunkers:

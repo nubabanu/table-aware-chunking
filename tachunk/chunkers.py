@@ -241,24 +241,45 @@ def group_rows(page: Page, tok: Tokenizer, budget: int, ctx: Context | None) -> 
     return groups
 
 
-def append_rows_without_header(
-    page: Page, loose: list[Unit], tok: Tokenizer, budget: int, chunks: list[Chunk], stats: Counter[str]
-) -> None:
+def _pack_rows(
+    page: Page,
+    rows: list[Unit],
+    tok: Tokenizer,
+    budget: int,
+    chunks: list[Chunk],
+    context: Context | None,
+    *,
+    header: bool = True,
+    separator: bool = True,
+) -> int:
+    """Append budget-sized groups of `rows`. Return how many chunks were appended."""
     group: list[Unit] = []
-    for row in loose:
-        if tok.count(row.text) > budget:
-            if group:
-                chunks.append(table_piece(page, group, tok, None, header=False))
-                group = []
-            stats["rows_cut"] += 1
-            chunks.extend(cut_unit(page.page_id, row, tok, budget))
-            continue
-        if group and table_piece(page, [*group, row], tok, None, header=False).tokens > budget:
-            chunks.append(table_piece(page, group, tok, None, header=False))
+    pieces = 0
+    for row in rows:
+        if group and table_piece(page, [*group, row], tok, context, header=header, separator=separator).tokens > budget:
+            chunks.append(table_piece(page, group, tok, context, header=header, separator=separator))
+            pieces += 1
             group = []
         group.append(row)
     if group:
-        chunks.append(table_piece(page, group, tok, None, header=False))
+        chunks.append(table_piece(page, group, tok, context, header=header, separator=separator))
+        pieces += 1
+    return pieces
+
+
+def append_rows_without_header(
+    page: Page, loose: list[Unit], tok: Tokenizer, budget: int, chunks: list[Chunk], stats: Counter[str]
+) -> None:
+    pending: list[Unit] = []
+    for row in loose:
+        if tok.count(row.text) > budget:
+            _pack_rows(page, pending, tok, budget, chunks, None, header=False)
+            pending = []
+            stats["rows_cut"] += 1
+            chunks.extend(cut_unit(page.page_id, row, tok, budget))
+            continue
+        pending.append(row)
+    _pack_rows(page, pending, tok, budget, chunks, None, header=False)
     stats["rows_without_header"] += len(loose)
     loose.clear()
 
@@ -274,17 +295,7 @@ def append_rows_without_context(
     """Pack rows that fit with the header and separator once the context sentence is dropped."""
     if not without_context:
         return
-    group: list[Unit] = []
-    pieces = 0
-    for row in without_context:
-        if group and table_piece(page, [*group, row], tok, None).tokens > budget:
-            chunks.append(table_piece(page, group, tok, None))
-            pieces += 1
-            group = []
-        group.append(row)
-    if group:
-        chunks.append(table_piece(page, group, tok, None))
-        pieces += 1
+    pieces = _pack_rows(page, without_context, tok, budget, chunks, None)
     stats["context_dropped"] += pieces
     without_context.clear()
 
@@ -302,17 +313,7 @@ def append_rows_without_separator(
     """Pack rows that fit with the header only after the separator line is left off."""
     if not held:
         return
-    group: list[Unit] = []
-    pieces = 0
-    for row in held:
-        if group and table_piece(page, [*group, row], tok, held_context, separator=False).tokens > budget:
-            chunks.append(table_piece(page, group, tok, held_context, separator=False))
-            pieces += 1
-            group = []
-        group.append(row)
-    if group:
-        chunks.append(table_piece(page, group, tok, held_context, separator=False))
-        pieces += 1
+    pieces = _pack_rows(page, held, tok, budget, chunks, held_context, separator=False)
     stats["separator_dropped"] += pieces
     if held_context is None and ctx is not None:
         stats["context_dropped"] += pieces
