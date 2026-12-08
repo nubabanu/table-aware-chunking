@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Zuhal Karadavut
 
 """A hand-made page whose token counts are easy to follow with WordTokenizer (one token per word or mark)."""

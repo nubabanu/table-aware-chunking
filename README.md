@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/table-aware-chunking.svg)](https://pypi.org/project/table-aware-chunking/)
 [![Python 3.12+](https://img.shields.io/pypi/pyversions/table-aware-chunking.svg)](https://pypi.org/project/table-aware-chunking/)
 [![ci](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/table-aware-chunking/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **PyPI:** [pypi.org/project/table-aware-chunking](https://pypi.org/project/table-aware-chunking/) · **Project page & proof:** [zuhalsicimkaradavut.com/projects/table-aware-chunking](https://zuhalsicimkaradavut.com/projects/table-aware-chunking/) · **Author:** [Zuhal Karadavut (Zuhal Sicim · @zuhalsicim)](https://zuhalsicimkaradavut.com)
 
