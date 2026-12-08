@@ -8,7 +8,7 @@ version = "1.0.2"
 description = "Structure-preserving table-aware RAG chunker and paired FinQA retrieval benchmark."
 readme = "README.md"
 requires-python = ">=3.12"
-license = "MIT"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Zuhal Karadavut" }]
 keywords = ["rag", "chunking", "tables", "finqa", "retrieval", "llm-evaluation"]

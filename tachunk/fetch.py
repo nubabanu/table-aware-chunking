@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Zuhal Karadavut
 
 """Download the FinQA files at a fixed commit, check their SHA-256, and load the embedding model at a fixed revision."""
