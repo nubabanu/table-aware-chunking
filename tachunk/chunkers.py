@@ -263,6 +263,32 @@ def append_rows_without_header(
     loose.clear()
 
 
+def append_rows_without_context(
+    page: Page,
+    without_context: list[Unit],
+    tok: Tokenizer,
+    budget: int,
+    chunks: list[Chunk],
+    stats: Counter[str],
+) -> None:
+    """Pack rows that fit with the header and separator once the context sentence is dropped."""
+    if not without_context:
+        return
+    group: list[Unit] = []
+    pieces = 0
+    for row in without_context:
+        if group and table_piece(page, [*group, row], tok, None).tokens > budget:
+            chunks.append(table_piece(page, group, tok, None))
+            pieces += 1
+            group = []
+        group.append(row)
+    if group:
+        chunks.append(table_piece(page, group, tok, None))
+        pieces += 1
+    stats["context_dropped"] += pieces
+    without_context.clear()
+
+
 def append_rows_without_separator(
     page: Page,
     held: list[Unit],
@@ -315,34 +341,48 @@ def chunks_for_groups(
     chunks: list[Chunk] = []
     loose: list[Unit] = []  # rows that do not fit with the header, grouped without it
     held: list[Unit] = []  # rows that fit with the header once the separator line is left off
+    without_context: list[Unit] = []  # rows that fit with the header and separator once context is dropped
     held_context: Context | None = None
     rows_without_header_before = stats["rows_without_header"]
     for rows in groups:
         piece = table_piece(page, rows, tok, ctx)
-        if piece.tokens > budget and ctx is not None:
-            piece = table_piece(page, rows, tok, None)
-            stats["context_dropped"] += piece.tokens <= budget
         if piece.tokens <= budget:
             append_rows_without_header(page, loose, tok, budget, chunks, stats)
             append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
+            append_rows_without_context(page, without_context, tok, budget, chunks, stats)
             held_context = None
             chunks.append(piece)
             continue
+        if ctx is not None:
+            no_context = table_piece(page, rows, tok, None)
+            if no_context.tokens <= budget:
+                append_rows_without_header(page, loose, tok, budget, chunks, stats)
+                append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
+                held_context = None
+                if rows:
+                    without_context.extend(rows)
+                else:
+                    chunks.append(no_context)
+                    stats["context_dropped"] += 1
+                continue
         # Only a group of one row can get here. Leave the separator off before giving up on the header.
         fits, row_context = (
             header_without_separator(page, rows[0], tok, budget, ctx) if len(rows) == 1 else (False, None)
         )
         if fits:
             append_rows_without_header(page, loose, tok, budget, chunks, stats)
+            append_rows_without_context(page, without_context, tok, budget, chunks, stats)
             if held and held_context != row_context:
                 append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
                 held_context = None
             held_context = row_context
             held.append(rows[0])
             continue
+        append_rows_without_context(page, without_context, tok, budget, chunks, stats)
         append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
         held_context = None
         loose.extend(rows)
+    append_rows_without_context(page, without_context, tok, budget, chunks, stats)
     append_rows_without_separator(page, held, held_context, ctx, tok, budget, chunks, stats)
     if loose:
         append_rows_without_header(page, loose, tok, budget, chunks, stats)
@@ -370,7 +410,8 @@ def table_chunks(
     """The table as one chunk if it fits; else groups of whole rows, filled in order, each with the header.
 
     Rare cases, all counted in `stats` so that they show in the results:
-    - the context sentence does not fit with the header and one row: that piece goes without it;
+    - the context sentence does not fit with the header and one row: that piece goes without it,
+      and consecutive such rows are packed together into the freed budget;
     - the Markdown separator line is what keeps the header from fitting with a row: that piece leaves
       the separator off (`separator_dropped`) so the header, and the context sentence if it still fits,
       stay with the row;

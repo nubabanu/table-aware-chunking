@@ -201,6 +201,64 @@ def test_table_packed_into_one_piece_without_separator_is_not_counted_as_split()
     assert stats["tables"] == 1 and stats["tables_split"] == 0 and stats["separator_dropped"] == 1
 
 
+def test_dropping_context_sentence_repacks_rows_into_one_chunk() -> None:
+    # Sentence 6 (cap 24 // 4 = 6), header 5, separator 9, each data row 5.
+    # Header + separator + one row + sentence is 25 (> 24), so the sentence is dropped;
+    # once dropped, header + separator + both rows is 24 and fits in one chunk.
+    page = page_from_finqa("P", ["one two three four five ."], [["h1", "h2"], ["a", "1"], ["b", "2"]], [])
+    stats: Counter[str] = Counter()
+    pieces = table_chunks(page, TOK, 24, context=True, stats=stats)
+    assert len(pieces) == 1
+    assert pieces[0].text == "| h1 | h2 |\n|---|---|\n| a | 1 |\n| b | 2 |"
+    assert pieces[0].tokens == 24
+    assert sorted(pieces[0].full) == ["table_0", "table_1", "table_2"]
+    assert pieces[0].part == pieces[0].full
+    assert stats["tables"] == 1 and stats["tables_split"] == 0 and stats["context_dropped"] == 1
+    assert [p.text for p in pieces] == [p.text for p in table_chunks(page, TOK, 24, context=False)]
+
+
+def test_dropping_context_repacks_dropped_runs_while_keeping_fitting_context() -> None:
+    # Sentence 6, header 5, separator 9, budget 24.
+    # Rows a, b, d cost 5 tokens (25 with sentence -> dropped); row c costs 4 tokens (24 with sentence -> kept).
+    # Consecutive dropped rows a and b pack together (24 tokens), row c keeps the context sentence (24 tokens),
+    # and trailing dropped row d gets its own piece without context (19 tokens).
+    page = page_from_finqa(
+        "P",
+        ["one two three four five ."],
+        [["h1", "h2"], ["a", "1"], ["b", "2"], ["c", ""], ["d", "4"]],
+        [],
+    )
+    stats: Counter[str] = Counter()
+    pieces = table_chunks(page, TOK, 24, context=True, stats=stats)
+    assert [sorted(p.full) for p in pieces] == [
+        ["table_0", "table_1", "table_2"],
+        ["table_0", "table_3", "text_0"],
+        ["table_0", "table_4"],
+    ]
+    assert [p.tokens for p in pieces] == [24, 24, 19]
+    assert pieces[1].text.startswith("one two three four five .\n| h1 | h2 |\n|---|---|\n| c |  |")
+    assert stats["tables"] == 1 and stats["tables_split"] == 1 and stats["context_dropped"] == 2
+
+
+def test_dropping_context_repacks_many_rows_and_handles_header_only_table() -> None:
+    # Three 5-token rows at budget 24 pack into 2 pieces (not 3) after the 6-token sentence is dropped.
+    page = page_from_finqa("P", ["one two three four five ."], [["h1", "h2"], ["a", "1"], ["b", "2"], ["c", "3"]], [])
+    stats: Counter[str] = Counter()
+    pieces = table_chunks(page, TOK, 24, context=True, stats=stats)
+    assert [sorted(p.full) for p in pieces] == [["table_0", "table_1", "table_2"], ["table_0", "table_3"]]
+    assert stats["tables"] == 1 and stats["tables_split"] == 1 and stats["context_dropped"] == 2
+
+    # Header-only table (header 5 + separator 9 = 14) with 4-token sentence (cap 16 // 4 = 4):
+    # 18 > 16 with context, 14 <= 16 without context.
+    header_only = page_from_finqa("H", ["one two three ."], [["h1", "h2"]], [])
+    header_stats: Counter[str] = Counter()
+    header_pieces = table_chunks(header_only, TOK, 16, context=True, stats=header_stats)
+    assert len(header_pieces) == 1
+    assert header_pieces[0].text == "| h1 | h2 |\n|---|---|"
+    assert header_stats["context_dropped"] == 1
+    assert header_stats["tables_split"] == 0 and header_stats["header_alone"] == 0
+
+
 def test_table_with_early_flushed_headerless_row_is_still_counted() -> None:
     # Header 5, first row 12 (does not fit with header at budget 16), second row 5 (fits without separator).
     page = page_from_finqa("P", ["intro ."], [["h1", "h2"], ["r", words("v", 8)], ["a", "1"]], [])
