@@ -29,10 +29,14 @@ def load_questions(out: Path) -> list[dict[str, Any]]:
     return data
 
 
-def groups(questions: list[dict[str, Any]]) -> dict[str, list[int]]:
+def primary_replication(splits: list[str]) -> dict[str, list[int]]:
+    """Positions of the primary split and of every other split (the replication set).
+
+    Empty groups are omitted. The retrieval run and the comparison report share this split.
+    """
     found = {
-        settings.PRIMARY_SPLIT: [i for i, q in enumerate(questions) if q["split"] == settings.PRIMARY_SPLIT],
-        "replication": [i for i, q in enumerate(questions) if q["split"] != settings.PRIMARY_SPLIT],
+        settings.PRIMARY_SPLIT: [i for i, split in enumerate(splits) if split == settings.PRIMARY_SPLIT],
+        "replication": [i for i, split in enumerate(splits) if split != settings.PRIMARY_SPLIT],
     }
     return {name: positions for name, positions in found.items() if positions}
 
@@ -67,7 +71,7 @@ def run(out: Path = Path(settings.RESULTS_DIR), embedder: str = settings.DEFAULT
             name_a, name_b = settings.config_name(a, budget), settings.config_name(b, budget)
             if name_a not in results or name_b not in results:
                 continue
-            for group, positions in groups(questions).items():
+            for group, positions in primary_replication([str(q["split"]) for q in questions]).items():
                 subsets = {"all": positions}
                 if group == settings.PRIMARY_SPLIT:  # the breakdown by evidence kind, on the primary set only
                     for kind in ("table", "text", "mixed"):
